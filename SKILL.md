@@ -39,7 +39,7 @@ python3 <skill>/scripts/normalize.py <记录文件> [更多记录文件…] -o /
 
 ### 2. 聊天截图 → 转写 → 标准化
 
-- 普通截图：`read_image` 看图。右侧（绿/蓝）气泡 = `我`，左侧 = `对方`；截图时间条（「昨天 21:30」「5月1日 20:12」）尽量记下。
+- 普通截图：用你的看图工具（如 `read_image`）看图。右侧（绿/蓝）气泡 = `我`，左侧 = `对方`；截图时间条（「昨天 21:30」「5月1日 20:12」）尽量记下。
   每行一条写入 `transcript.txt`：`[时间] 我: 内容` / `[时间] 对方: 内容`；时间不确定就省略 `[时间]`；表情写 `[表情]`，不要脑补文字。
 - 超长截图（如 WeTrace 的 PNG 长图、长拼接图）先切：
 
@@ -47,7 +47,7 @@ python3 <skill>/scripts/normalize.py <记录文件> [更多记录文件…] -o /
   python3 <skill>/scripts/slice_images.py 长图.png -o /tmp/zizuo-duoqing/slices --max-height 2200 --overlap 140
   ```
 
-  再逐张 `read_image`；相邻切片有重叠，按 时间 + 内容 去重。`<skill>/scripts/ocr.py` 只在装了 tesseract 时当文字草稿用，气泡归属和时间以原图为准。
+  再逐张看图转写；相邻切片有重叠，按 时间 + 内容 去重。`<skill>/scripts/ocr.py` 只在装了 tesseract 时当文字草稿用，气泡归属和时间以原图为准。
 - 转写文件然后 `normalize.py transcript.txt -o messages.jsonl`。
 
 ### 3. 初算
@@ -69,7 +69,7 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
   `analysis.json` 仍是本机原始版。代号可自定义：`--redact-labels "甲,乙"`（第 1 个是你、第 2 个是对方，
   可再列其他人；用「甲,乙」时其他参与者自动排 丙、丁…）。
 - 产物：`analysis.json`、`report.md`、`card.html`（一页诊断书，可截图分享）、`review_tasks.json`（下一步要用）。
-- 同一对「你→对方」会记入历史（`~/.dsh/zizuo-duoqing/history/`）；再跑一次会自动在报告里出现「复诊对比」。不想记历史就加 `--no-history`。
+- 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/`，已有旧版 `~/.dsh/zizuo-duoqing/history/` 时继续用旧目录；可用环境变量 `ZIZUO_DUOQING_HISTORY_DIR` 或 `--history-dir` 指定）；再跑一次会自动在报告里出现「复诊对比」。不想记历史就加 `--no-history`。
 - 看输出里的「置信度」：样本 <50 条 / 任一方 <15 条 / 跨度 <3 天 → 低，必须在回复里说「样本偏小，仅供参考」。
 
 ### 4. LLM 语义复核（默认要做）
@@ -119,11 +119,11 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
 - 幻觉检测：主张结论 + 引文核对（哪些原话 TA 真说过、哪些查无此句/只有你说过/出自别人）+ 明确信号条数。
 - 挑 2–3 条真实证据（原文 + 时间），并给三大误读次数：礼貌当关心、玩笑当暗示、普通聊天当双向奔赴。
 - 提一句反方证据（TA 也可能在意的量化迹象）和复诊对比（如果有）；低置信度时必须提醒样本偏小。
-- 先加载 `dsh-go-visual` 后才可选用 `dsh-ui` 卡片展示关键数字；不是必须。
+- 若当前环境有卡片/可视化工具（如 DSH 的 `dsh-ui`），可选用它展示关键数字；不是必须。
 - `card.html` 里的「证据筛选」可以按 幻觉/引文、礼貌、玩笑、脑补、复核、反方 筛选，顶部搜索框按关键词搜，
   还能选起止日期（只筛带时间的条目），旁边有重置按钮。
 - 报告末尾和诊断书底部各有一段「可分享文案」，可直接复制发出去（诊断书里有「复制文案」按钮）。
-- 完整报告与诊断书保存到手机：
+- 完整报告与诊断书保存到用户能拿到的位置（手机环境示例，目录按当前环境调整）：
 
   ```bash
   mkdir -p /sdcard/Download/DSH-Go
@@ -131,7 +131,7 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
   cp /tmp/zizuo-duoqing/out/card.html "/sdcard/Download/DSH-Go/自作多情诊断书-$(date +%Y%m%d-%H%M).html"
   ```
 
-  告诉用户路径；`card.html` 用浏览器打开可截图/分享。路径不可写就留在 `/tmp/zizuo-duoqing/out/` 并说明。
+  告诉用户路径；`card.html` 用浏览器打开可截图/分享。目标路径不可写就留在 `/tmp/zizuo-duoqing/out/` 并说明。
 
 ### 6. 语气与边界
 

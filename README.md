@@ -3,7 +3,7 @@
 > 把聊天记录变成一份毒舌但诚实的「清醒报告」。
 > 它不会读心，只会把你说过的话、你补的戏、和 TA 实际说过的话放在同一页上。
 
-一个可给 **DSH（DeepSeek Harness）** 加载的 skill，也自带一套可独立运行的 Python 脚本。
+一个可给支持 `SKILL.md` 的 agent（如 DSH / DeepSeek Harness）加载的 skill，也自带一套可独立运行的 Python 脚本。
 导入微信/QQ 聊天记录或聊天截图，算出自作多情指数、双方视角的天数、恋爱参与人数，并逐条核验
 「TA 喜欢我」的证据、引文和时间线。
 
@@ -38,13 +38,14 @@
 
 ## 快速开始
 
-### 作为 DSH skill
+### 作为 agent skill
 
-把整个目录放到 `~/.dsh/skills/zizuo-duoqing/`，在 DSH 会话里用 `/zizuo-duoqing`，或说：
+把整个目录放到你的 agent 的 skills 目录下（例如 DSH 是 `~/.dsh/skills/zizuo-duoqing/`），
+在会话里用 `/zizuo-duoqing`，或说：
 
 > 帮我分析聊天记录，我是不是自作多情 / 帮我找 TA 喜欢我的证据 / 微信聊天记录怎么导出
 
-`SKILL.md` 是给 agent 的执行说明（含语义复核流程）。DSH 的 agent 会负责转写截图、跑脚本、
+`SKILL.md` 是给 agent 的执行说明（含语义复核流程）。agent 会负责转写截图、跑脚本、
 读 `review_tasks.json` 写 `review.json`、再合并重算。
 
 ### 独立使用脚本
@@ -71,10 +72,11 @@ python3 scripts/review_apply.py out out/review.json
 | `analyze.py` | `--claim "TA 喜欢我"`（可多次）、`--quote "TA 说过的话"`、`--quote-when "上周"`、`--quote-me "你说过的话"`、`--quote-me-when "上周"`、`--redact`、`--redact-labels "甲,乙"`、`--no-history`、`--history-dir DIR` |
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
-| `selftest.py` | 无参数，跑 20 项回归自测 |
+| `selftest.py` | 无参数，跑 21 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
-> 同一对「你→对方」会记入 `~/.dsh/zizuo-duoqing/history/records.jsonl`，下次自动显示复诊对比。
+> 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
+> 已有旧版 `~/.dsh/zizuo-duoqing/history/` 时继续用旧目录，也可用环境变量 `ZIZUO_DUOQING_HISTORY_DIR` 指定），下次自动显示复诊对比。
 
 ---
 
@@ -82,7 +84,8 @@ python3 scripts/review_apply.py out out/review.json
 
 ```
 zizuo-duoqing/
-├── SKILL.md                  # DSH skill 说明与执行流程（agent 读这个）
+├── SKILL.md                  # skill 说明与执行流程（agent 读这个）
+├── CHANGELOG.md              # 版本记录
 ├── README.md                 # 本项目说明
 ├── LICENSE                   # MIT
 ├── references/
@@ -96,7 +99,7 @@ zizuo-duoqing/
 │   ├── review_apply.py       # 合并 LLM 复核结果并重算
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
-│   └── selftest.py           # 20 项自测
+│   └── selftest.py           # 21 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

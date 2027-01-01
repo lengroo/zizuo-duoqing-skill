@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把很长的聊天截图切成适合看图的多张，带重叠，方便逐张 read_image + 转写。
+"""把很长的聊天截图切成适合看图的多张，带重叠，方便逐张看图 + 转写。
 
 用法：
     python3 slice_images.py 长截图.png -o /tmp/zizuo-duoqing/slices
@@ -56,7 +56,7 @@ def main() -> int:
                 if bottom >= h:
                     break
                 y += step
-            print(f"（{p.name} → {part} 张，重叠 {args.overlap}px；逐张 read_image 转写并拼接）")
+            print(f"（{p.name} → {part} 张，重叠 {args.overlap}px；逐张看图转写并拼接）")
     return 0
 
 

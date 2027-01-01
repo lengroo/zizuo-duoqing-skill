@@ -3,7 +3,7 @@
 """聊天截图 OCR 草稿工具（可选）。
 
 调用本机 tesseract 提起图片文字，方便对照原图转写。
-没装 tesseract 也不影响本技能：直接用 read_image 看图转写更准。
+没装 tesseract 也不影响本技能：直接用 agent 的看图工具转写更准。
 
 安装：
     apt-get update && apt-get install -y tesseract-ocr tesseract-ocr-chi-sim
@@ -32,7 +32,7 @@ def main() -> int:
         print("本机没有 tesseract。可以安装：", file=sys.stderr)
         print("  apt-get update && apt-get install -y tesseract-ocr tesseract-ocr-chi-sim",
               file=sys.stderr)
-        print("不装也行：直接用 read_image 看图转写（推荐，气泡归属和时间更准）。", file=sys.stderr)
+        print("不装也行：直接用 agent 的看图工具转写（推荐，气泡归属和时间更准）。", file=sys.stderr)
         return 1
 
     outdir = Path(args.out)

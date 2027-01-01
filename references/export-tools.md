@@ -54,7 +54,7 @@
 
 - https://github.com/yueqiwu/wechat-shots —— 无线 ADB 自动翻页截图，或录屏转截图；
   输出不重复的截图/长图（APK 在项目 README 给的官网，不在 GitHub Releases）。
-- 产物交给 skill 的「截图转写」路线：`read_image` 看图 → 写成 `[时间] 我/对方: 内容` → normalize.py。
+- 产物交给 skill 的「截图转写」路线：看图工具转写 → 写成 `[时间] 我/对方: 内容` → normalize.py。
 
 ## C. 拿到文件后怎么跑
 

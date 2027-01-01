@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import uuid
@@ -1050,7 +1051,16 @@ def build_review_tasks(msgs: list[dict], data: dict, me: str, other: str) -> dic
 
 # ---------------------------------------------------------------- 历史（复诊）
 def default_history_dir() -> Path:
-    return Path.home() / ".dsh" / "zizuo-duoqing" / "history"
+    # 优先级：环境变量 > 已有的旧版 DSH 目录（老用户历史不断档）> XDG 数据目录
+    env = os.environ.get("ZIZUO_DUOQING_HISTORY_DIR", "").strip()
+    if env:
+        return Path(env).expanduser()
+    legacy = Path.home() / ".dsh" / "zizuo-duoqing" / "history"
+    if legacy.exists():
+        return legacy
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    return base / "zizuo-duoqing" / "history"
 
 
 def _history_key(me: str, other: str) -> str:
@@ -1135,182 +1145,6 @@ def update_history_record(file: str, run_id: str, data: dict) -> None:
     p.write_text("\n".join(out) + ("\n" if out else ""), encoding="utf-8")
 
 
-# ============================================================ 报告渲染
-def _legacy_render_report(d: dict) -> str:
-    meta, days, idx, rel, c, st = (
-        d["meta"], d["days"], d["index"], d["relationship"], d["counts"], d["stats"]
-    )
-    me = meta["me"]
-    L: list[str] = []
-
-    L.append("# 自作多情诊断报告")
-    L.append("")
-    sample_days = f"{days} 天" if days else "天数未知（无时间戳）"
-    who_src = "（你是消息较多的一方，自动识别）" if meta["me_source"] == "auto" else ""
-    who_desc = ("你 / 对方" if me == "我" and meta["other"] == "对方"
-                else f"你 = {me}，对方 = {meta['other']}")
-    L.append(f"> 样本：**{meta['n']}** 条消息 · **{sample_days}** · {who_desc}{who_src}")
-    if meta.get("skipped_speakers"):
-        L.append(f"> 已忽略其他说话人：{'、'.join(meta['skipped_speakers'])}")
-    L.append(f"> 生成时间：{meta['generated_at']} · 引擎：自发脑补检测 v1（启发式）")
-    L.append("")
-
-    # ---- 核心结论
-    L.append("## 一、核心结论")
-    L.append("")
-    L.append("| 指标 | 结果 |")
-    L.append("| --- | --- |")
-    L.append(f"| **自作多情指数** | **{idx['value']:.2f}%** |")
-    day_num = f"{days}" if days else "?（无时间戳）"
-    L.append(f"| 你的视角 | {rel['you_view']} · 第 {day_num} 天 |")
-    L.append(f"| 对方的视角 | {rel['them_view']} · 第 {day_num} 天 |")
-    L.append(f"| 恋爱参与人数 | **{rel['participants']}/2** |")
-    L.append(f"| 你 | {rel['me_status']} |")
-    L.append(f"| 对方 | {rel['them_status']} |")
-    if days:
-        L.append(f"| 已等待 | {days} 天（自第一条消息起） |")
-    else:
-        L.append("| 已等待 | ? 天（记录缺少时间戳） |")
-    L.append("")
-    L.append(f"> {d['one_liner']}")
-    L.append("")
-
-    # ---- 幻觉检测
-    L.append("## 二、幻觉检测")
-    L.append("")
-    src = "（默认核验你的核心主张）" if meta["claim_source"] == "default" else ""
-    if d["claims"]:
-        L.append(f"**你要求核实的证据**{src}：")
-        L.append("")
-        for k, cl in enumerate(d["claims"], 1):
-            L.append(f"{k}. 主张：「{cl['claim']}」 → **{cl['verdict']}**")
-            for r in cl["hits"][:3]:
-                L.append(f"   - {qref(r, me)}")
-            if cl.get("note"):
-                L.append(f"   - {cl['note']}")
-        L.append("")
-    halluc = sum(1 for cl in d["claims"] if str(cl["verdict"]).startswith("幻觉"))
-    L.append(f"**幻觉条目：{halluc} / {len(d['claims'])} 条主张未成立；"
-             f"另有 {c['overread']} 条你在替 TA 补内心戏。**")
-    L.append("")
-
-    tsig = d["their_signals"]
-    L.append("**自动检索「TA 喜欢你」的候选证据**")
-    L.append("")
-    L.append(f"- 明确信号：**{len(tsig['strong'])} 条**")
-    for r in tsig["strong"][:3]:
-        L.append(f"  - {qref(r, me)}")
-    if not tsig["strong"]:
-        L.append("  - → 没有找到能独立证明「喜欢」的硬证据。")
-    L.append(f"- 玩笑语气（不采信）：{len(tsig['joke'])} 条")
-    for r in tsig["joke"][:3]:
-        L.append(f"  - {qref(r, me)}")
-    L.append(f"- 朋友式关心 / 礼貌（不能证明喜欢）：{c['weak_candidates']} 条")
-    for r in tsig["weak_sample"][:4]:
-        L.append(f"  - {qref(r, me)}")
-    L.append("")
-
-    # ---- 三大误读
-    L.append("## 三、三大误读")
-    L.append("")
-    L.append(f"### ① 把礼貌当关心 —— {c['misread']} / {c['polite']} 次")
-    L.append("")
-    L.append("> 口径：对方说「谢谢 / 好的 / 辛苦了 / 哈哈 / 晚安」这类礼貌或客套话后，"
-             "你在 30 分钟内用恋爱级情绪回复，或连发 ≥2 条续聊。")
-    L.append("")
-    for p in d["polite_misread"][:10]:
-        L.append(f"- {qref(p['from'], me, 24)} → {qref(p['to'], me, 40)}（{p['kind']}）")
-    if not d["polite_misread"]:
-        L.append("- 暂未发现。对方的客气可能真的只是客气。")
-    L.append("")
-
-    L.append(f"### ② 把玩笑当暗示 —— {c['joke_taken']} 次")
-    L.append("")
-    L.append("> 口径：对方带「哈哈 / 开玩笑 / 逗你」的消息后，你紧接着回"
-             "「真的吗 / 你是不是 / 我当真了」等确认句。")
-    L.append("")
-    for p in d["joke_taken"][:10]:
-        L.append(f"- {qref(p['from'], me, 30)} → {qref(p['to'], me, 40)}")
-    if not d["joke_taken"]:
-        L.append("- 暂未发现。")
-    L.append("")
-
-    L.append(f"### ③ 把普通聊天脑补成双向奔赴 —— {c['mutual']} 条")
-    L.append("")
-    L.append("> 口径：你的消息里出现「双向奔赴 / 在一起 / 恋爱 / 心动 / 情侣」等"
-             "把关系往恋爱方向定义的词。")
-    L.append("")
-    for r in d["mutual"][:8]:
-        L.append(f"- {qref(r, me, 50)}")
-    if not d["mutual"]:
-        L.append("- 暂未发现。")
-    L.append("")
-
-    # ---- 脑补名场面
-    L.append("## 四、脑补名场面（你替 TA 补的内心戏）")
-    L.append("")
-    L.append("> 你说出了对方没说过的心理活动，或替 TA 确认心意。")
-    L.append("")
-    for r in d["overread"][:8]:
-        L.append(f"- {qref(r, me, 50)}")
-    if not d["overread"]:
-        L.append("- 无。")
-    if c["overread"] > 8:
-        L.append(f"- ……另有 {c['overread'] - 8} 条，见 analysis.json")
-    L.append("")
-
-    # ---- 数据面板
-    L.append("## 五、数据面板")
-    L.append("")
-    tot = d["messages"]["total"] or 1
-    L.append(f"- 消息条数：你 {d['messages']['me']} 条（{d['messages']['me'] / tot * 100:.1f}%）｜"
-             f"对方 {d['messages']['other']} 条（{d['messages']['other'] / tot * 100:.1f}%）")
-    if meta["time_ok"]:
-        L.append(f"- 会话发起（间隔 >2 小时算新会话）：你 {st['init']['me']} 次｜对方 {st['init']['other']} 次")
-        my_lat = st["latency"]["me"]
-        th_lat = st["latency"]["other"]
-        L.append(f"- 回复间隔中位数：你 {fmt_gap(my_lat['median_s'] if my_lat else None)}｜"
-                 f"对方 {fmt_gap(th_lat['median_s'] if th_lat else None)}")
-        L.append(f"- 秒回率（≤60 秒）：你 {fmt_pct(my_lat['under60'] if my_lat else None)}｜"
-                 f"对方 {fmt_pct(th_lat['under60'] if th_lat else None)}")
-    else:
-        L.append("- 记录缺少时间戳：会话发起、回复速度等时间指标无法统计。")
-    L.append(f"- 平均每条字数：你 {st['avg_chars']['me']:.1f} 字｜对方 {st['avg_chars']['other']:.1f} 字")
-    L.append(f"- 连发（同一人连续 ≥2 条）：你 {st['double']['me']} 次｜对方 {st['double']['other']} 次")
-    L.append(f"- 聊天时间范围：{meta.get('range') or '未知'}")
-    L.append("")
-
-    # ---- 算法与边界
-    comp = idx["components"]
-    w = idx["weights"]
-
-    def cv(x):
-        return "无数据" if x is None else f"{x:.2f}"
-
-    L.append("## 六、算法与边界")
-    L.append("")
-    L.append("- 四个分量：")
-    L.append("  - 单向投入：你的消息比对方多出的比例 + 你发起新会话的占比（0~1）。")
-    L.append("  - 脑补密度：你每 100 条消息里有多少条在恋爱化自我表述/替对方加戏，5 条封顶。")
-    L.append("  - 礼貌误读率：对方礼貌消息里，被你高情绪回复或连发续聊的比例。")
-    L.append("  - 证据幻觉率：你的主张在记录里找不到支撑的比例。")
-    L.append(f"- 本次分量：单向投入 {cv(comp['one_sided'])}、脑补密度 {cv(comp['brain_density'])}、"
-             f"礼貌误读率 {cv(comp['polite_misread_rate'])}、证据幻觉率 {cv(comp['claim_hallucination_rate'])}")
-    L.append(f"- 本次权重：单向投入 {w['s1']:.2f}、脑补密度 {w['s2']:.2f}、"
-             + (f"礼貌误读 {w['s3']:.2f}、证据幻觉 {w['s4']:.2f}" if "s4" in w else
-                f"礼貌误读 {w['s3']:.2f}（无主张核验时不含幻觉分量）")
-             + "；某项无数据时按比例分给其余项。")
-    if idx["reciprocal_factor"] != 1.0:
-        L.append("- 修正：检测到对方明确信号（非玩笑）→ 指数 × 0.35。")
-    if idx["capped_not_joined"]:
-        L.append("- 修正：记录里没找到你的心动信号，指数封顶 15%。")
-    L.append("- 全部判断来自关键词与行为频次的启发式，不是读心术，也不是心理诊断。"
-             "「找不到证据」只表示聊天记录里没有支撑，不等于对方一定不喜欢。")
-    L.append("- 本报告由本机脚本离线生成；脚本不联网，也不上传记录。")
-    L.append("")
-    return "\n".join(L)
-
-
 # ============================================================ 入口
 def load_messages(path: Path) -> list[dict]:
     raw = path.read_text(encoding="utf-8-sig")
@@ -1372,7 +1206,10 @@ def main() -> int:
                     help="不核验默认主张（指数改为三分量）")
     ap.add_argument("--out", default="zizuo-report",
                     help="输出目录（analysis.json / report.md / card.html / review_tasks.json）")
-    ap.add_argument("--history-dir", help="复诊历史目录（默认 ~/.dsh/zizuo-duoqing/history）")
+    ap.add_argument("--history-dir",
+                    help="复诊历史目录（默认：环境变量 ZIZUO_DUOQING_HISTORY_DIR，"
+                         "或已有的 ~/.dsh/zizuo-duoqing/history，"
+                         "或 ~/.local/share/zizuo-duoqing/history）")
     ap.add_argument("--no-history", action="store_true", help="不读写复诊历史")
     args = ap.parse_args()
 

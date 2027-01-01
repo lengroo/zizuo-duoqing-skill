@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -20,8 +21,9 @@ DEMO = SKILL_DIR / "examples" / "demo.txt"
 PY = sys.executable
 
 
-def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    r = subprocess.run([PY, *args], cwd=str(cwd), capture_output=True, text=True)
+def run(args: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
+    full_env = {**os.environ, **env} if env else None
+    r = subprocess.run([PY, *args], cwd=str(cwd), capture_output=True, text=True, env=full_env)
     if r.returncode != 0:
         raise AssertionError(f"命令失败: {' '.join(args)}\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}")
     return r
@@ -376,6 +378,18 @@ def test_history(tmp: Path) -> None:
     assert len(recs) == 2
 
 
+def test_history_dir_env(tmp: Path) -> None:
+    """ZIZUO_DUOQING_HISTORY_DIR 应覆盖默认历史目录（不传 --history-dir 时）。"""
+    out_jsonl = tmp / "demo-env.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    hist = tmp / "hist-env"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--out", str(tmp / "h-env")], tmp,
+        env={"ZIZUO_DUOQING_HISTORY_DIR": str(hist)})
+    recs = [json.loads(l) for l in (hist / "records.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(recs) == 1
+
+
 def test_multi_file_merge(tmp: Path) -> None:
     out = tmp / "merged.jsonl"
     run([str(SCRIPTS / "normalize.py"), str(DEMO), str(DEMO), "-o", str(out)], tmp)
@@ -512,7 +526,7 @@ def main() -> int:
                    test_seconds_claim, test_dialog_no_ts, test_wechatexport_format,
                    test_pagecopy_format, test_wetrace_csv, test_csv_multi_conversation,
                    test_encoding_alias_placeholder, test_slice_images,
-                   test_quote_and_review, test_history,
+                   test_quote_and_review, test_history, test_history_dir_env,
                    test_multi_file_merge, test_calibration,
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels):
