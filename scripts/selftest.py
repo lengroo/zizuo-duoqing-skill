@@ -576,6 +576,41 @@ def test_negated_claim(tmp: Path) -> None:
         assert c["weight"] == 0.0, (claim, c)  # 否定主张不抬高自作多情指数
 
 
+def test_claim_types(tmp: Path) -> None:
+    """主动/每天类主张用统计数据核；排他/自我主张诚实说核验不了。"""
+    cases = [
+        ("mutual.txt", "林晚", "他主动找我", "成立"),
+        ("mutual.txt", "林晚", "他从不主动找我", "幻觉（与记录不符）"),
+        ("demo.txt", "林晚", "他每天都找我聊天", "成立"),
+        ("mutual.txt", "林晚", "他只对我好", "无法核实"),
+        ("mutual.txt", "林晚", "我喜欢他", "无法核实"),
+    ]
+    for n, (fname, other, claim, expected) in enumerate(cases):
+        out_jsonl = tmp / f"ct-{n}.jsonl"
+        run([str(SCRIPTS / "normalize.py"), str(SKILL_DIR / "examples" / fname),
+             "-o", str(out_jsonl)], tmp)
+        out_dir = tmp / f"ct-{n}"
+        run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", other,
+             "--claim", claim, "--out", str(out_dir), "--no-history"], tmp)
+        d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+        c = d["claims"][0]
+        assert c["verdict"] == expected, (claim, c)
+        if expected == "无法核实":
+            assert c["weight"] is None and c["note"], (claim, c)
+    # 跨 10 天只聊 2 天 →「每天都找我」与记录不符
+    sparse = tmp / "sparse.txt"
+    sparse.write_text("[2024-05-01 20:00] 我: 在吗\n[2024-05-01 20:01] 对方: 在\n"
+                      "[2024-05-10 20:00] 我: 在吗\n[2024-05-10 20:01] 对方: 在\n",
+                      encoding="utf-8")
+    out_jsonl = tmp / "sparse.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(sparse), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "他每天都找我聊天", "--out", str(tmp / "sparse-out"),
+         "--no-history"], tmp)
+    d = json.loads((tmp / "sparse-out" / "analysis.json").read_text(encoding="utf-8"))
+    assert d["claims"][0]["verdict"] == "幻觉（与记录不符）", d["claims"][0]
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -587,7 +622,7 @@ def main() -> int:
                    test_multi_file_merge, test_calibration,
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
-                   test_claim_time, test_negated_claim):
+                   test_claim_time, test_negated_claim, test_claim_types):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

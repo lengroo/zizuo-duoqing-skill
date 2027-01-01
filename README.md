@@ -21,7 +21,7 @@
   - 恋爱参与人数 x/2；已加入 / 尚未加入；已等待天数
   - 把礼貌当关心、把玩笑当暗示、把普通聊天当双向奔赴的次数
 - **证据核验**：
-  - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条 / **时间对不上** / **与记录不符**）；主张里带时间词也会核对，否定主张（「他不喜欢我」）反着判
+  - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条 / **时间对不上** / **与记录不符**）；主张里带时间词也会核对，否定主张（「他不喜欢我」）反着判；「他主动找我」「他每天都找我」用会话发起/聊天天数统计核验；「只对我好」这类排他主张诚实标注核验不了
   - **引文逐字核对**：这句原话是谁说的、有没有说过、时间对不对；支持「你」和「TA」双向对比
   - **LLM 逐条语义复核**：规则先召回候选，模型读上下文逐条定性（明确好感 / 玩笑 / 朋友式关心 / 脑补…）
   - 置信度（样本量 / 跨度不足会降级并提示「仅供参考」）
@@ -75,7 +75,7 @@ python3 scripts/review_apply.py out out/review.json
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
 | `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
-| `selftest.py` | 无参数，跑 23 项回归自测 |
+| `selftest.py` | 无参数，跑 24 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
@@ -104,7 +104,7 @@ zizuo-duoqing/
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
 │   ├── history.py            # 复诊历史查看器（迷你曲线）
-│   └── selftest.py           # 23 项自测
+│   └── selftest.py           # 24 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

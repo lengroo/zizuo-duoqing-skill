@@ -104,19 +104,26 @@ CLAIM_FEELING_RE = re.compile(
 )
 CLAIM_WEAK_RE = re.compile(r"关心|在意|在乎|照顾|体贴|约|见面|请客|请我|出来")
 CLAIM_QUICK_RE = re.compile(r"秒回|回得?快|回消息.{0,4}快|回复.{0,4}快|每次都回")
+CLAIM_INIT_RE = re.compile(r"主动(?:找|联系|发消息|聊天|来找)|(?:都是|总是|经常|老是)(?:他|她|TA|ta)先(?:找|发|联系)")
+CLAIM_DAILY_RE = re.compile(r"每天(?:都|也)?(?:找|联系|发|聊|跟我|和我)|天天(?:找|联系|聊)")
+CLAIM_EXCLUSIVE_RE = re.compile(r"只对我|对别人不|别人没有|独一无二|只对你")
+CLAIM_SELF_RE = re.compile(
+    r"^\s*我(?:很|真的|好|特别|越来越)?(?:喜欢|爱上|爱|想念|暗恋|心动)"
+    r"(?:他|她|TA|ta|对方|上了|了)?\s*[。.!！~～…]*$")
 # 否定主张（「他不喜欢我」「没说过喜欢我」）：核验方向要反过来。
 # 先剔掉疑问形式（是不是/喜不喜欢…），免得把提问误判成否定。
 _CLAIM_QUESTION_FORM_RE = re.compile(r"是不是|会不会|有没有|喜不喜欢|爱不爱|想不想|在不在意")
 _CLAIM_NEGATED_RE = re.compile(
-    r"(?:不|没|没有|从没|从来没|从未|未曾|并非|不是)"
+    r"(?:不|没|没有|从没|从来没|从未|从不|从来不|未曾|并非|不是)"
     r"(?:说过|表达过|对我|对你|那么|太|真的)?\s*"
-    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思)"
+    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动)"
 )
 
 
 def claim_negated(claim: str) -> bool:
     s = _CLAIM_QUESTION_FORM_RE.sub("", claim)
-    return bool(_CLAIM_NEGATED_RE.search(s) or re.search(r"没意思|不感兴趣|没感觉", s))
+    return bool(_CLAIM_NEGATED_RE.search(s)
+                or re.search(r"没意思|不感兴趣|没感觉|不是每天|不是天天", s))
 QUESTION_RE = re.compile(r"[?？]|(?:吗|呢|么|嘛)\s*[。.!！~～…]*$")
 
 
@@ -457,7 +464,48 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         claim = claim.strip()
         res = {"claim": claim, "verdict": "无法核实", "weight": None,
                "note": "", "hits": [], "negated": claim_negated(claim)}
-        if CLAIM_QUICK_RE.search(claim):
+        if CLAIM_SELF_RE.search(claim):
+            res["note"] = ("这说的是你自己的感受，不需要用 TA 的话来证明，"
+                           "记录也核验不了。想核验的是 TA 那边，换成「TA 喜欢我」这类说法。")
+        elif CLAIM_EXCLUSIVE_RE.search(claim):
+            res["note"] = ("「只对我」这类排他主张，一对一的聊天记录证明不了——"
+                           "记录里没有 TA 对别人怎么样的信息。能核验的是 TA 对你说了什么。")
+        elif CLAIM_INIT_RE.search(claim):
+            if init_me is None or init_other is None:
+                res["note"] = "记录里没有可用的时间戳，无法统计谁主动开新会话。"
+            elif init_other > init_me:
+                res.update(verdict="成立", weight=0.0,
+                           note=f"按间隔 2 小时以上算新会话：TA 主动开 {init_other} 次，"
+                                f"你 {init_me} 次，确实是 TA 更主动。但主动找你聊天 ≠ 喜欢。")
+            elif init_other > 0:
+                res.update(verdict="部分成立", weight=0.5,
+                           note=f"TA 主动开新会话 {init_other} 次，你 {init_me} 次——"
+                                "TA 会主动，但不比你多。")
+            else:
+                res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                           note=f"记录里 TA 一次都没主动开过新会话（你 {init_me} 次），"
+                                "每次都是你先开口。")
+        elif CLAIM_DAILY_RE.search(claim):
+            their_days = {dt[i].date() for i in theirs if dt[i]}
+            all_days = {d.date() for d in dt if d}
+            if not time_ok or not all_days:
+                res["note"] = "记录里没有可用的时间戳，无法统计聊天天数。"
+            else:
+                span = (max(all_days) - min(all_days)).days + 1
+                ratio = len(their_days) / span if span else 0.0
+                if ratio >= 0.8:
+                    res.update(verdict="成立", weight=0.0,
+                               note=f"记录跨 {span} 天，TA 在其中 {len(their_days)} 天发过消息，"
+                                    "确实接近每天都聊。但天天聊 ≠ 喜欢。")
+                elif ratio >= 0.4:
+                    res.update(verdict="部分成立", weight=0.5,
+                               note=f"记录跨 {span} 天，TA 只在其中 {len(their_days)} 天发过消息，"
+                                    "谈不上每天。")
+                else:
+                    res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                               note=f"记录跨 {span} 天，TA 只在其中 {len(their_days)} 天发过消息，"
+                                    "离「每天都找我」差得远。")
+        elif CLAIM_QUICK_RE.search(claim):
             if not time_ok or not their_lat:
                 res["note"] = "记录里没有可用的时间戳，无法计算回复速度。"
             else:
