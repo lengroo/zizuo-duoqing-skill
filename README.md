@@ -6,14 +6,14 @@
 > 它不会读心，只会把你说过的话、你补的戏、和 TA 实际说过的话放在同一页上。
 
 一个可给支持 `SKILL.md` 的 agent（如 DSH / DeepSeek Harness）加载的 skill，也自带一套可独立运行的 Python 脚本。
-导入微信/QQ 聊天记录或聊天截图，算出自作多情指数、双方视角的天数、恋爱参与人数，并逐条核验
+导入微信/QQ/WhatsApp/Telegram 聊天记录或聊天截图，算出自作多情指数、双方视角的天数、恋爱参与人数，并逐条核验
 「TA 喜欢我」的证据、引文和时间线。
 
 ---
 
 ## 功能一览
 
-- **输入**：微信 / QQ 聊天记录 TXT、JSON、CSV（兼容 WeChatExport、WeTrace、PageCopy 等手机端导出），
+- **输入**：微信 / QQ / WhatsApp / Telegram 聊天记录 TXT、JSON、CSV（兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等），
   聊天截图 PNG/JPEG（由 AI 视觉转写；超长截图自动切片），或直接粘贴的对话文本。
 - **核心数字**：
   - 自作多情指数（0–100%，带置信度）
@@ -75,7 +75,7 @@ python3 scripts/review_apply.py out out/review.json
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
 | `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
-| `selftest.py` | 无参数，跑 24 项回归自测 |
+| `selftest.py` | 无参数，跑 25 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
@@ -104,7 +104,7 @@ zizuo-duoqing/
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
 │   ├── history.py            # 复诊历史查看器（迷你曲线）
-│   └── selftest.py           # 24 项自测
+│   └── selftest.py           # 25 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

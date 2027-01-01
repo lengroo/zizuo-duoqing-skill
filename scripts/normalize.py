@@ -45,6 +45,20 @@ DIALOG = re.compile(
 PAGECOPY_LINE = re.compile(
     r"^[ \u3000]*(?P<name>[^（(：:]{1,25})[（(](?P<ts>[^）)]{6,40})[）)]\s*[:：]\s*(?P<text>.*)$"
 )
+# WhatsApp 安卓导出：「2024/5/1 20:12 - 昵称: 内容」；美式：「5/1/24, 8:12 PM - Name: text」
+WA_ANDROID = re.compile(
+    r"^(?P<ts>\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{2}(?::\d{2})?) - "
+    r"(?P<name>[^:：]+?)[:：]\s*(?P<text>.*)$"
+)
+WA_US = re.compile(
+    r"^(?P<mo>\d{1,2})/(?P<d>\d{1,2})/(?P<y>\d{2,4}), "
+    r"(?P<h>\d{1,2}):(?P<mi>\d{2})(?::(?P<sec>\d{2}))?\s*(?P<ampm>[AP]M) - "
+    r"(?P<name>[^:：]+?)[:：]\s*(?P<text>.*)$"
+)
+WA_SYSTEM = re.compile(
+    r"^(?:\d{4}/\d{1,2}/\d{1,2} \d{1,2}:\d{2}(?::\d{2})?"
+    r"|\d{1,2}/\d{1,2}/\d{2,4}, \d{1,2}:\d{2}(?::\d{2})?\s*[AP]M) - [^:：]+$"
+)
 
 
 def to_iso(value) -> str | None:
@@ -109,9 +123,9 @@ def clean_name(name) -> str:
 
 
 PLACEHOLDER_RE = re.compile(
-    r"^[\[【(（]?\s*(?:图片|语音|表情|动画表情|视频|文件|位置|转账|红包|微信红包|"
+    r"^[<\[【(（]?\s*(?:图片|语音|表情|动画表情|视频|文件|位置|转账|红包|微信红包|"
     r"名片|链接|小程序|聊天记录|撤回了一条消息|对方撤回了一条消息|你撤回了一条消息|"
-    r"系统消息|拍一拍|视频通话|语音通话)\s*[\]】)）]?$"
+    r"系统消息|拍一拍|视频通话|语音通话|Media omitted|媒体文件已省略|图片已省略)\s*[>\]】)）]?$"
 )
 
 
@@ -223,6 +237,30 @@ def parse_txt(text: str) -> list[dict]:
         if DATE_ONLY.match(s):
             flush()
             continue
+        m = WA_ANDROID.match(s)
+        if m:
+            flush()
+            cur = {"ts": to_iso(m.group("ts")), "speaker": clean_name(m.group("name")),
+                   "text": m.group("text").strip()}
+            continue
+        m = WA_US.match(s)
+        if m:
+            flush()
+            y = int(m.group("y"))
+            y += 2000 if y < 100 else 0
+            h = int(m.group("h")) % 12 + (12 if m.group("ampm") == "PM" else 0)
+            try:
+                ts = datetime(y, int(m.group("mo")), int(m.group("d")), h,
+                              int(m.group("mi")), int(m.group("sec") or 0)
+                              ).strftime("%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                ts = None
+            cur = {"ts": ts, "speaker": clean_name(m.group("name")),
+                   "text": m.group("text").strip()}
+            continue
+        if WA_SYSTEM.match(s):
+            flush()  # WhatsApp 系统消息（加密提示等），不算任何人说的
+            continue
         m = HDR_TS_INLINE.match(s)
         if m:
             flush()
@@ -291,7 +329,14 @@ def _text_of(d: dict) -> str | None:
         inner = _pick(v, ("text", "content", "title", "desc"))
         return str(inner) if inner not in (None, "") else None
     if isinstance(v, (list, tuple)):
-        return None
+        # Telegram Desktop 导出：text 是实体数组，元素为字符串或 {"type":..,"text":..}
+        parts = []
+        for part in v:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and part.get("text") not in (None, ""):
+                parts.append(str(part["text"]))
+        return "".join(parts) or None
     return str(v)
 
 
@@ -371,6 +416,8 @@ def parse_json(data) -> list[dict]:
     msgs: list[dict] = []
     for item in best:
         if not isinstance(item, dict):
+            continue
+        if item.get("type") == "service":  # Telegram 系统事件（置顶/建群等）
             continue
         text = _text_of(item)
         if text is None or not text.strip():
@@ -550,10 +597,15 @@ def parse_file(p: Path) -> tuple[list[dict], bool, str]:
         msgs = parse_txt(raw)
         page = parse_pagecopy(raw)
         dialog = parse_txt_dialog(raw)
-        if page and (not msgs or len(page) >= len(msgs)):
+
+        def _score(ms: list[dict]) -> tuple[int, int]:
+            # 带时间戳的解析优先：对话格式会把「2024/5/1 20:12 - …」误切成说话人
+            return (sum(1 for m in ms if m.get("ts")), len(ms))
+
+        if page and _score(page) >= _score(msgs):
             msgs = page
             kind = "PageCopy 转写"
-        elif dialog and (not msgs or len(dialog) > len(msgs)):
+        elif dialog and _score(dialog) > _score(msgs):
             msgs = dialog
             kind = "对话格式"
         if not msgs:

@@ -18,6 +18,8 @@
 - 日期分隔线（`2024年5月1日`、`—— 2024-05-01 ——` 等）会被跳过。
 - 一条消息可以有多行正文，遇到下一条消息头或空行结束。
 - WeChatExport 的 TXT 是 `[2024-05-01 12:00:00] 昵称: 内容`，归在上面的行内格式里，直接可用。
+- WhatsApp 导出：安卓 `2024/5/1 20:12 - 昵称: 内容`、美式 `5/1/24, 8:12 PM - Name: text`、
+  iOS `[2024/5/1 20:12:30] 昵称: 内容` 都可直接用；加密提示等系统行和 `<Media omitted>` 会被跳过。
 
 ## 2. 对话格式（手打 / 截图转写用）
 
@@ -38,6 +40,8 @@
 
 - 正文：`text` / `content` / `message` / `msg` / `body` / `contentText` / `textContent`
 - 说话人：`sender` / `name` / `nickname` / `from` / `user` / `speaker` / `senderName` / `remark` / `who` …
+- Telegram Desktop 导出的 JSON（`messages` 数组）直接可用：富文本实体数组会拼回纯文本，
+  `type: "service"` 的系统事件（置顶、建群等）会跳过。
 - 时间：`time` / `timestamp` / `date` / `datetime` / `createTime` / `sendTime` / `timeStr` …
   （Unix 秒/毫秒均可）
 

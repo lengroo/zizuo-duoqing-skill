@@ -611,6 +611,38 @@ def test_claim_types(tmp: Path) -> None:
     assert d["claims"][0]["verdict"] == "幻觉（与记录不符）", d["claims"][0]
 
 
+def test_whatsapp_telegram(tmp: Path) -> None:
+    """WhatsApp 安卓/美式导出与 Telegram Desktop JSON。"""
+    wa = tmp / "wa.txt"
+    wa.write_text(
+        "2024/5/1 20:10 - 消息和通话已端到端加密\n"
+        "2024/5/1 20:12 - 林晚: 你好呀\n"
+        "2024/5/1 20:13 - 我: 想你了\n"
+        "2024/5/1 20:14 - 林晚: <Media omitted>\n"
+        "5/1/24, 8:15 PM - 林晚: 我也想你\n",
+        encoding="utf-8")
+    out = tmp / "wa.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(wa), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert [(m["speaker"], m["text"]) for m in msgs] == [
+        ("林晚", "你好呀"), ("我", "想你了"), ("林晚", "我也想你")], msgs
+    assert msgs[-1]["ts"] == "2024-05-01 20:15:00", msgs[-1]
+
+    tg = tmp / "tg.json"
+    tg.write_text(json.dumps({"name": "林晚", "messages": [
+        {"type": "message", "date": "2024-05-01T20:12:00", "from": "林晚", "text": "你好呀"},
+        {"type": "message", "date": "2024-05-01T20:13:00", "from": "我",
+         "text": [{"type": "bold", "text": "想你了"}, "，真的"]},
+        {"type": "service", "date": "2024-05-01T20:14:00", "actor": "林晚",
+         "action": "pin_message", "text": "置顶了一条消息"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    out = tmp / "tg.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(tg), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert [(m["speaker"], m["text"]) for m in msgs] == [
+        ("林晚", "你好呀"), ("我", "想你了，真的")], msgs
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -622,7 +654,8 @@ def main() -> int:
                    test_multi_file_merge, test_calibration,
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
-                   test_claim_time, test_negated_claim, test_claim_types):
+                   test_claim_time, test_negated_claim, test_claim_types,
+                   test_whatsapp_telegram):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

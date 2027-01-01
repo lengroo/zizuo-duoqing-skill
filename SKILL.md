@@ -1,6 +1,6 @@
 ---
 name: zizuo-duoqing
-description: 自作多情检测：导入微信/QQ 聊天记录（TXT/JSON/CSV，兼容 WeChatExport、WeTrace、PageCopy 等手机端导出）或聊天截图（PNG/JPEG），算出自作多情指数、你的「暧昧期」天数与对方的「普通朋友」天数、恋爱参与人数（如 1/2）、把礼貌当关心/玩笑当暗示/普通聊天当双向奔赴的次数，并核验「TA 喜欢我」的证据、逐字核对引文、检测幻觉。带 LLM 逐条语义复核、置信度、反方证据、复诊对比和一页诊断书。用户说「自作多情」「我是不是想多了」「分析一下我们的聊天记录」「TA 到底喜不喜欢我」「帮我找 TA 喜欢我的证据」「微信聊天记录怎么导出」「/zizuo-duoqing」时使用。
+description: 自作多情检测：导入微信/QQ/WhatsApp/Telegram 聊天记录（TXT/JSON/CSV，兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等）或聊天截图（PNG/JPEG），算出自作多情指数、你的「暧昧期」天数与对方的「普通朋友」天数、恋爱参与人数（如 1/2）、把礼貌当关心/玩笑当暗示/普通聊天当双向奔赴的次数，并核验「TA 喜欢我」的证据、逐字核对引文、检测幻觉。带 LLM 逐条语义复核、置信度、反方证据、复诊对比和一页诊断书。用户说「自作多情」「我是不是想多了」「分析一下我们的聊天记录」「TA 到底喜不喜欢我」「帮我找 TA 喜欢我的证据」「微信聊天记录怎么导出」「/zizuo-duoqing」时使用。
 ---
 
 # 自作多情检测（zizuo-duoqing）
@@ -10,7 +10,7 @@ description: 自作多情检测：导入微信/QQ 聊天记录（TXT/JSON/CSV，
 
 ## 输入
 
-- 微信/QQ 聊天记录 TXT / JSON / CSV（兼容 WeChatExport 的 TXT/JSON、WeTrace 的 CSV、PageCopy 的剪贴板文本）；
+- 微信/QQ/WhatsApp/Telegram 聊天记录 TXT / JSON / CSV（兼容 WeChatExport 的 TXT/JSON、WeTrace 的 CSV、PageCopy 的剪贴板文本、WhatsApp 安卓/iOS 导出 TXT、Telegram Desktop 导出的 JSON）；
 - 聊天截图 PNG / JPEG（用视觉转写；超长图先切片，见下）；
 - 用户直接粘贴在消息里的记录（一行一条 `我: 内容` 存成 txt 再标准化）。
 
