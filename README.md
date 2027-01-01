@@ -1,5 +1,7 @@
 # 自作多情检测 · zizuo-duoqing
 
+[![selftest](https://github.com/lengroo/zizuo-duoqing-skill/actions/workflows/selftest.yml/badge.svg)](https://github.com/lengroo/zizuo-duoqing-skill/actions/workflows/selftest.yml)
+
 > 把聊天记录变成一份毒舌但诚实的「清醒报告」。
 > 它不会读心，只会把你说过的话、你补的戏、和 TA 实际说过的话放在同一页上。
 

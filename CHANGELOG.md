@@ -10,7 +10,8 @@
   已有旧版 `~/.dsh/zizuo-duoqing/history/` 时继续用旧目录（历史不断档），
   新用户默认 `~/.local/share/zizuo-duoqing/history/`（尊重 `XDG_DATA_HOME`）。
 - 清理：删除 `analyze.py` 中无人调用的旧版报告渲染函数（约 170 行，含旧引擎名）。
-- 自测：新增历史目录环境变量用例，共 21 项。
+- 自测：新增历史目录环境变量用例，共 21 项；加 GitHub Actions CI，
+  push / PR 时在 Python 3.10 与 3.12 上自动跑全部自测（含 Pillow 切片用例）。
 
 ## v2.0.0（2027-01-02）
 
