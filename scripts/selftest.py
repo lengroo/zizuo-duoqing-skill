@@ -380,6 +380,17 @@ def test_history(tmp: Path) -> None:
     assert len(recs) == 2
     r = run([str(SCRIPTS / "history.py"), "--history-dir", str(hist)], tmp)
     assert "■ 我→林晚" in r.stdout and "%" in r.stdout
+    # 坏记录（指数非数字）不能让查看器崩；--limit 0 应报错而不是显示全部
+    bad = tmp / "hist-bad"
+    bad.mkdir()
+    (bad / "records.jsonl").write_text(
+        '{"key": "我→林晚", "time": "2027-01-02 02:00", "index": "oops"}\n',
+        encoding="utf-8")
+    r = run([str(SCRIPTS / "history.py"), "--history-dir", str(bad)], tmp)
+    assert "0.00%" in r.stdout
+    r0 = subprocess.run([PY, str(SCRIPTS / "history.py"), "--history-dir", str(bad),
+                         "--limit", "0"], cwd=str(tmp), capture_output=True, text=True)
+    assert r0.returncode != 0 and "--limit" in r0.stderr
 
 
 def test_history_dir_env(tmp: Path) -> None:

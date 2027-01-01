@@ -19,6 +19,14 @@ from analyze import default_history_dir, load_history_records  # noqa: E402
 BLOCKS = "▁▂▃▄▅▆▇█"
 
 
+def _index_of(record: dict) -> float:
+    """记录里的指数；手动改坏 records.jsonl 时按 0 处理，不崩。"""
+    try:
+        return float(record.get("index", 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def sparkline(values: list[float]) -> str:
     if not values:
         return ""
@@ -36,8 +44,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="查看自作多情复诊历史")
     ap.add_argument("--history-dir", help="历史目录（默认同 analyze.py）")
     ap.add_argument("--pair", help="只看某一对，如 '我→对方'")
-    ap.add_argument("--limit", type=int, default=20, help="每对最多显示最近多少次")
+    ap.add_argument("--limit", type=int, default=20, help="每对最多显示最近多少次（至少 1）")
     args = ap.parse_args()
+    if args.limit < 1:
+        ap.error("--limit 至少为 1")
 
     hdir = Path(args.history_dir) if args.history_dir else default_history_dir()
     recs = load_history_records(hdir / "records.jsonl")
@@ -53,17 +63,12 @@ def main() -> int:
 
     for key, rs in groups.items():
         rs = rs[-args.limit:]
-        vals = []
-        for r in rs:
-            try:
-                vals.append(float(r.get("index", 0)))
-            except (TypeError, ValueError):
-                vals.append(0.0)
+        vals = [_index_of(r) for r in rs]
         print(f"■ {key}（{len(rs)} 次）")
         print("  " + sparkline(vals) + "  " + " → ".join(f"{v:.1f}%" for v in vals))
-        for r in rs[-5:]:
+        for r, v in list(zip(rs, vals))[-5:]:
             mark = " ✔复核" if r.get("reviewed") else ""
-            print(f"  {r.get('time', '?')}  {float(r.get('index', 0)):.2f}%  "
+            print(f"  {r.get('time', '?')}  {v:.2f}%  "
                   f"n={r.get('n', '?')}  days={r.get('days', '?')}  "
                   f"参与={r.get('participants', '?')}/2{mark}")
         print()
