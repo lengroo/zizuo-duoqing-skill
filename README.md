@@ -1,0 +1,125 @@
+# 自作多情检测 · zizuo-duoqing
+
+> 把聊天记录变成一份毒舌但诚实的「清醒报告」。
+> 它不会读心，只会把你说过的话、你补的戏、和 TA 实际说过的话放在同一页上。
+
+一个可给 **DSH（DeepSeek Harness）** 加载的 skill，也自带一套可独立运行的 Python 脚本。
+导入微信/QQ 聊天记录或聊天截图，算出自作多情指数、双方视角的天数、恋爱参与人数，并逐条核验
+「TA 喜欢我」的证据、引文和时间线。
+
+---
+
+## 功能一览
+
+- **输入**：微信 / QQ 聊天记录 TXT、JSON、CSV（兼容 WeChatExport、WeTrace、PageCopy 等手机端导出），
+  聊天截图 PNG/JPEG（由 AI 视觉转写；超长截图自动切片），或直接粘贴的对话文本。
+- **核心数字**：
+  - 自作多情指数（0–100%，带置信度）
+  - 你的视角：暧昧期 · 第 X 天；对方的视角：普通朋友 · 第 Y 天
+  - 恋爱参与人数 x/2；已加入 / 尚未加入；已等待天数
+  - 把礼貌当关心、把玩笑当暗示、把普通聊天当双向奔赴的次数
+- **证据核验**：
+  - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条）
+  - **引文逐字核对**：这句原话是谁说的、有没有说过、时间对不对；支持「你」和「TA」双向对比
+  - **LLM 逐条语义复核**：规则先召回候选，模型读上下文逐条定性（明确好感 / 玩笑 / 朋友式关心 / 脑补…）
+  - 置信度（样本量 / 跨度不足会降级并提示「仅供参考」）
+  - 反方证据（TA 也可能在意你的量化迹象）
+  - 时间锚点（认识天数、第一次心动/试探、最近一次主动）与按月趋势
+  - 复诊对比（同一对「你→对方」的历史指数）
+- **输出**：
+  - `report.md`：完整报告（Markdown）
+  - `card.html`：一页诊断书（可截图/打印，支持证据分类、关键词搜索、日期筛选、复制分享文案）
+  - `analysis.json`：全部数字与证据；`analysis.redacted.json`（脱敏版）
+  - 两个人工/模型可读的文件：`review_tasks.json` → `review.json`（复核流程）
+- **隐私**：脚本不联网；`--redact` / `--redact-labels "甲,乙"` 输出脱敏版（A/B/C 或自定义代号，
+  正文里的昵称也替换）。
+
+---
+
+## 快速开始
+
+### 作为 DSH skill
+
+把整个目录放到 `~/.dsh/skills/zizuo-duoqing/`，在 DSH 会话里用 `/zizuo-duoqing`，或说：
+
+> 帮我分析聊天记录，我是不是自作多情 / 帮我找 TA 喜欢我的证据 / 微信聊天记录怎么导出
+
+`SKILL.md` 是给 agent 的执行说明（含语义复核流程）。DSH 的 agent 会负责转写截图、跑脚本、
+读 `review_tasks.json` 写 `review.json`、再合并重算。
+
+### 独立使用脚本
+
+需要 Python 3.10+（`str | None` 类型写法），其余只用标准库；长图切片需要 Pillow（可选）。
+
+```bash
+# 1) 标准化：TXT / JSON / CSV，可多个文件合并去重
+python3 scripts/normalize.py chat.txt -o messages.jsonl
+
+# 2) 初算：生成 analysis.json / report.md / card.html / review_tasks.json
+python3 scripts/analyze.py messages.jsonl --me 我 --other 对方 --out out
+
+# 3) 语义复核（可选但推荐）：让模型按 out/review_tasks.json 写出 out/review.json
+#    [{"id":"signal-12","label":"玩笑","reason":"下一句 TA 自己说了逗你的"}]
+python3 scripts/review_apply.py out out/review.json
+```
+
+常用参数：
+
+| 脚本 | 参数 |
+| --- | --- |
+| `normalize.py` | `--conversation 会话名`（CSV 多会话）、`--alias "旧名=新名"`（合并昵称）、`--keep-placeholders` |
+| `analyze.py` | `--claim "TA 喜欢我"`（可多次）、`--quote "TA 说过的话"`、`--quote-when "上周"`、`--quote-me "你说过的话"`、`--quote-me-when "上周"`、`--redact`、`--redact-labels "甲,乙"`、`--no-history`、`--history-dir DIR` |
+| `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
+| `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
+| `selftest.py` | 无参数，跑 20 项回归自测 |
+
+> 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
+> 同一对「你→对方」会记入 `~/.dsh/zizuo-duoqing/history/records.jsonl`，下次自动显示复诊对比。
+
+---
+
+## 目录结构
+
+```
+zizuo-duoqing/
+├── SKILL.md                  # DSH skill 说明与执行流程（agent 读这个）
+├── README.md                 # 本项目说明
+├── LICENSE                   # MIT
+├── references/
+│   ├── formats.md            # 支持格式、截图转写、常见问题
+│   ├── export-tools.md       # 手机端导出微信记录的 GitHub 工具与产物
+│   └── calibration.md        # 校准样例与指数方向
+├── scripts/
+│   ├── normalize.py          # 各种导出 → 统一 JSONL（编码/别名/去重/CSV/PageCopy）
+│   ├── analyze.py            # 指标、引文核对、复核任务、历史、脱敏入口
+│   ├── render.py             # Markdown 报告 + 交互式诊断书 + 脱敏/分享文案
+│   ├── review_apply.py       # 合并 LLM 复核结果并重算
+│   ├── slice_images.py       # 长截图切片（Pillow，可选）
+│   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
+│   └── selftest.py           # 20 项自测
+└── examples/
+    ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
+    ├── mutual.txt            # 两情相悦样例
+    └── neutral.txt           # 普通朋友样例
+```
+
+## 校准
+
+`selftest.py` 会验证三条合成样例的指数方向：
+
+`两情相悦（约 7%） < 普通朋友（约 15%） < 自作多情（约 60%）`
+
+详见 `references/calibration.md`。这些只是防止改词表/权重后方向跑偏的回归样例，不是心理测量标定。
+
+## 隐私与边界
+
+- 脚本离线运行、不联网；原始聊天记录只在本机处理。
+- 报告是启发式算术 + 语义复核，**不是读心术，也不是心理诊断**；「找不到证据」只表示记录里没有支撑，
+  不等于对方一定不喜欢。
+- 默认 `analysis.json` 含原始摘要；要分享请用 `report.md` / `card.html` / `analysis.redacted.json`
+  （加 `--redact` 后生成）。
+- 仅供娱乐与自我清醒，不用于骚扰、操控或未经授权的数据获取。
+
+## License
+
+MIT，见 [LICENSE](LICENSE)。

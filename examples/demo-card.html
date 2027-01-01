@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自作多情诊断报告</title>
+<style>
+  :root { --bg:#f4f1ea; --card:#fffdf8; --ink:#1f2937; --muted:#6b7280;
+           --line:#e7e0d3; --accent:#b45309; --good:#047857; --bad:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 12px 40px; background:var(--bg); color:var(--ink);
+         font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  .card { max-width:520px; margin:0 auto; background:var(--card); border:1px solid var(--line);
+          border-radius:20px; padding:22px 20px; box-shadow:0 8px 30px rgba(0,0,0,.06); }
+  .eyebrow { font-size:12px; letter-spacing:.18em; color:var(--accent); font-weight:700; }
+  h1 { font-size:22px; margin:6px 0 2px; }
+  .meta { color:var(--muted); font-size:12px; margin-bottom:16px; }
+  .big { display:flex; align-items:baseline; gap:8px; }
+  .big .num { font-size:52px; font-weight:800; color:var(--accent); line-height:1; }
+  .big .unit { font-size:20px; font-weight:700; color:var(--accent); }
+  .bar { height:10px; background:#efe9dc; border-radius:999px; overflow:hidden; margin:12px 0 6px; }
+  .bar > i { display:block; height:100%; width:59.5%; background:linear-gradient(90deg,#d97706,#b91c1c); }
+  .oneliner { font-size:14px; margin:10px 0 16px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+  .tile { border:1px solid var(--line); border-radius:14px; padding:10px 12px; background:#fff; }
+  .tile .k { font-size:11px; color:var(--muted); }
+  .tile .v { font-size:18px; font-weight:700; margin-top:2px; }
+  .tile .s { font-size:11px; color:var(--muted); margin-top:2px; }
+  h2 { font-size:15px; margin:20px 0 8px; padding-left:8px; border-left:3px solid var(--accent); }
+  ul { margin:0; padding-left:18px; }
+  li { font-size:13px; line-height:1.65; margin:4px 0; }
+  .small li { font-size:12px; color:#374151; }
+  .q { color:#111827; }
+  .good { color:var(--good); }
+  .bad { color:var(--bad); }
+  .counts { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 0; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; background:#fff; }
+  .bars { display:flex; flex-direction:column; gap:6px; }
+  .bar-row { display:grid; grid-template-columns:72px 1fr 44px; gap:8px; align-items:center; font-size:12px; }
+  .bl { color:var(--muted); }
+  .track { height:8px; background:#efe9dc; border-radius:999px; overflow:hidden; display:block; }
+  .track > i { display:block; height:100%; background:#d97706; }
+  .bv { text-align:right; color:var(--muted); }
+  .trend { display:flex; align-items:flex-end; gap:10px; min-height:82px; padding:6px 2px 0; }
+  .tcol { display:flex; flex-direction:column; align-items:center; gap:2px; flex:1; }
+  .tbar { width:70%; max-width:26px; background:linear-gradient(180deg,#f59e0b,#b45309); border-radius:4px 4px 0 0; }
+  .tval { font-size:11px; font-weight:700; }
+  .tlab { font-size:10px; color:var(--muted); }
+  .chipf { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 10px;
+           font-size:12px; color:var(--ink); cursor:pointer; }
+  .chipf.on { background:#1f2937; color:#fff; border-color:#1f2937; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+  #ev-q { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:10px;
+          font-size:13px; margin:4px 0 8px; background:#fff; color:var(--ink); }
+  .daterow { display:flex; gap:6px; align-items:center; margin:0 0 8px; }
+  .daterow input { flex:1; padding:6px 8px; border:1px solid var(--line); border-radius:8px;
+                   font-size:12px; background:#fff; color:var(--ink); }
+  .daterow span { color:var(--muted); font-size:12px; }
+  .share { white-space:pre-wrap; font-family:inherit; font-size:12px; line-height:1.7;
+           background:#faf7f0; border:1px solid var(--line); border-radius:10px;
+           padding:10px; margin:6px 0 8px; }
+  #ev-empty { color:var(--muted); font-size:12px; }
+  .note { color:var(--muted); font-size:11px; line-height:1.6; margin-top:18px; border-top:1px dashed var(--line); padding-top:10px; }
+  .cmp { font-size:12px; color:var(--muted); }
+  @media print { body { background:#fff; padding:0; } .card { box-shadow:none; border:none; } }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="eyebrow">自作多情检测 · zizuo-duoqing</div>
+  <h1>清醒诊断书</h1>
+  <div class="meta">样本 44 条 · 6 天 · 2027-01-02 02:07<br>
+  你 = 我，对方 = 林晚</div>
+  <div class="big"><span class="num">59.51</span><span class="unit">%</span></div>
+  <div class="bar"><i></i></div>
+  <div class="oneliner">有点意思，但主要意思是你自己想出来的。</div>
+  
+  <div class="grid">
+    <div class="tile"><div class="k">你的视角</div><div class="v">暧昧期 · 第 6 天</div><div class="s"></div></div>
+    <div class="tile"><div class="k">对方的视角</div><div class="v">普通朋友 · 第 6 天</div><div class="s"></div></div>
+    <div class="tile"><div class="k">恋爱参与人数</div><div class="v">1/2</div><div class="s">已等待 6 天</div></div>
+    <div class="tile"><div class="k">置信度</div><div class="v">低（样本偏小）</div><div class="s">样本偏小，仅供参考</div></div>
+  </div>
+  <div class="counts">
+    <span class="chip">礼貌当关心 2/3</span>
+    <span class="chip">玩笑当暗示 2</span>
+    <span class="chip">脑补双向奔赴 4</span>
+    <span class="chip">脑补内心戏 4</span>
+  </div>
+  <section><h2>指数分量</h2><div class="bars"><div class="bar-row"><span class="bl">单向投入</span><span class="track"><i style="width:13.6%"></i></span><span class="bv">14%</span></div><div class="bar-row"><span class="bl">脑补密度</span><span class="track"><i style="width:100.0%"></i></span><span class="bv">100%</span></div><div class="bar-row"><span class="bl">礼貌误读</span><span class="track"><i style="width:66.7%"></i></span><span class="bv">67%</span></div><div class="bar-row"><span class="bl">证据幻觉</span><span class="track"><i style="width:75.0%"></i></span><span class="bv">75%</span></div></div></section>
+  <section><h2>按月脑补条数</h2><div class="trend"><div class="tcol"><div class="tbar" style="height:58px"></div><div class="tval">8</div><div class="tlab">05月</div></div></div></section>
+  <section><h2>幻觉检测</h2><ul><li><span class="q">「TA 喜欢我」</span> <b class="bad">幻觉（玩笑当表白）</b></li></ul></section>
+  <section><h2>最扎心的三条</h2><ul><li>[2024-05-01 21:13] 你：「想我了吗」</li><li>[2024-05-01 21:31] 你：「你是不是害羞了」</li><li>[2024-05-02 12:01] 你：「你关心我吃什么呀，你是不是在意我」</li></ul></section>
+  
+  <section><h2>TA 也可能在意你的迹象</h2><ul class="small"><li>TA 主动开新会话 5 次，你 3 次</li><li>TA 说过 7 次关心/客套话（早点休息、注意安全、哈哈…）——朋友也会说</li></ul></section>
+  <section><h2>证据筛选</h2>
+    <input id="ev-q" type="search" placeholder="搜索证据：句子、关键词…">
+    <div class="daterow">
+      <input id="ev-from" type="date" aria-label="开始日期">
+      <span>~</span>
+      <input id="ev-to" type="date" aria-label="结束日期">
+      <button id="ev-reset" class="chipf" type="button">重置</button>
+    </div>
+    <div class="chips"><button class="chipf on" data-f="all">全部 15</button><button class="chipf" data-f="hf">幻觉/引文 1</button><button class="chipf" data-f="polite">礼貌 2</button><button class="chipf" data-f="joke">玩笑 2</button><button class="chipf" data-f="brain">脑补 8</button><button class="chipf" data-f="review">复核 0</button><button class="chipf" data-f="counter">反方 2</button></div>
+    <ul class="ev"><li class="evi" data-k="hf" data-d="">主张「TA 喜欢我」→ 幻觉（玩笑当表白）</li><li class="evi" data-k="polite" data-d="2024-05-01">[2024-05-01 20:45] 对方：「不用啦，谢谢」 → [2024-05-01 20:46] 你：「你跟我客气什么呀」</li><li class="evi" data-k="polite" data-d="2024-05-03">[2024-05-03 19:00] 对方：「谢谢你的奶茶，你人真好」 → [2024-05-03 19:01] 你：「只对你好，才不是对所有人都这样」</li><li class="evi" data-k="joke" data-d="2024-05-02">[2024-05-02 12:02] 对方：「哈哈，随便问问」 → [2024-05-02 12:03] 你：「我当真了哦」</li><li class="evi" data-k="joke" data-d="2024-05-05">[2024-05-05 10:00] 对方：「哈哈哈哈那你当我男朋友算了」 → [2024-05-05 10:01] 你：「真的吗？我当真了」</li><li class="evi" data-k="brain" data-d="2024-05-01">脑补：[2024-05-01 21:13] 你：「想我了吗」</li><li class="evi" data-k="brain" data-d="2024-05-01">脑补：[2024-05-01 21:31] 你：「你是不是害羞了」</li><li class="evi" data-k="brain" data-d="2024-05-02">脑补：[2024-05-02 12:01] 你：「你关心我吃什么呀，你是不是在意我」</li><li class="evi" data-k="brain" data-d="2024-05-04">脑补：[2024-05-04 18:31] 你：「那你还特地回我，我知道你在意我」</li><li class="evi" data-k="brain" data-d="2024-05-03">双向奔赴：[2024-05-03 19:02] 你：「下次想喝随时找我，宝贝」</li><li class="evi" data-k="brain" data-d="2024-05-03">双向奔赴：[2024-05-03 19:11] 你：「为你花钱我愿意，这算不算双向奔赴」</li><li class="evi" data-k="brain" data-d="2024-05-04">双向奔赴：[2024-05-04 13:02] 你：「想你了」</li><li class="evi" data-k="brain" data-d="2024-05-06">双向奔赴：[2024-05-06 09:01] 你：「早安宝贝，今天也要开心」</li><li class="evi" data-k="counter" data-d="">TA 主动开新会话 5 次，你 3 次</li><li class="evi" data-k="counter" data-d="">TA 说过 7 次关心/客套话（早点休息、注意安全、哈哈…）——朋友也会说</li></ul>
+    <p id="ev-empty" style="display:none">没有匹配的条目。</p>
+  </section>
+  <section><h2>可分享文案</h2><pre id="share-text" class="share">自作多情指数 59.51%｜你的视角：暧昧期·第 6 天｜对方的视角：普通朋友·第 6 天
+恋爱参与人数 1/2（已加入恋爱；尚未加入（只有玩笑式表达，未采信）；已等待 6 天）
+（样本偏小，仅供参考）
+把礼貌当关心 2 次｜把玩笑当暗示 2 次｜把普通聊天当双向奔赴 4 条
+幻觉检测：「TA 喜欢我」→幻觉（玩笑当表白）
+一句话：有点意思，但主要意思是你自己想出来的。</pre><button class="chipf" id="copy-share" type="button">复制文案</button></section>
+  <div class="note">
+    本报告是启发式算术 + 语义复核，不是读心术，也不是心理诊断。找不到证据 ≠ 对方一定不喜欢。
+    数据只在本机离线生成，未上传。
+  </div>
+</div>
+<script>
+(function(){
+  var btns = document.querySelectorAll('.chipf[data-f]');
+  var items = document.querySelectorAll('.evi');
+  var empty = document.getElementById('ev-empty');
+  var box = document.getElementById('ev-q');
+  var from = document.getElementById('ev-from');
+  var to = document.getElementById('ev-to');
+  var resetBtn = document.getElementById('ev-reset');
+  var copyBtn = document.getElementById('copy-share');
+  var cat = 'all';
+  function apply(){
+    var term = ((box && box.value) || '').trim().toLowerCase();
+    var fv = (from && from.value) || '';
+    var tv = (to && to.value) || '';
+    var shown = 0;
+    items.forEach(function(it){
+      var okCat = (cat === 'all' || it.getAttribute('data-k') === cat);
+      var okTerm = !term || (it.textContent || '').toLowerCase().indexOf(term) !== -1;
+      var dd = it.getAttribute('data-d') || '';
+      var okDate = true;
+      if (dd && (fv || tv)) {
+        if (fv && dd < fv) okDate = false;
+        if (tv && dd > tv) okDate = false;
+      }
+      var hit = okCat && okTerm && okDate;
+      it.style.display = hit ? '' : 'none';
+      if (hit) shown++;
+    });
+    if (empty) empty.style.display = shown ? 'none' : '';
+  }
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){
+      btns.forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      cat = b.getAttribute('data-f');
+      apply();
+    });
+  });
+  if (box) box.addEventListener('input', apply);
+  if (from) from.addEventListener('change', apply);
+  if (to) to.addEventListener('change', apply);
+  if (resetBtn) resetBtn.addEventListener('click', function(){
+    cat = 'all';
+    btns.forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-f') === 'all'); });
+    if (box) box.value = '';
+    if (from) from.value = '';
+    if (to) to.value = '';
+    apply();
+  });
+  if (copyBtn) copyBtn.addEventListener('click', function(){
+    var pre = document.getElementById('share-text');
+    var txt = pre ? pre.textContent : '';
+    function done(){ copyBtn.textContent = '已复制'; setTimeout(function(){ copyBtn.textContent = '复制文案'; }, 1200); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(done, function(){});
+    }
+  });
+})();
+</script>
+</body>
+</html>

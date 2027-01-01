@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+# 本地生成的分析产物（不要提交真实聊天记录）
+messages.jsonl
+review.json
+analysis*.json
+review_tasks.json
+report*.md
+card*.html
+zizuo-report/
+out/

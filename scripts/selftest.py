@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""不给感情做担保，只给脚本做自测。
+
+运行：python3 selftest.py
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+SCRIPTS = SKILL_DIR / "scripts"
+DEMO = SKILL_DIR / "examples" / "demo.txt"
+PY = sys.executable
+
+
+def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    r = subprocess.run([PY, *args], cwd=str(cwd), capture_output=True, text=True)
+    if r.returncode != 0:
+        raise AssertionError(f"命令失败: {' '.join(args)}\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}")
+    return r
+
+
+def analyze(out_jsonl: Path, out_dir: Path, *extra: str, cwd: Path) -> subprocess.CompletedProcess:
+    return run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+                "--out", str(out_dir), "--no-history", *extra], cwd)
+
+
+def test_normalize_formats(tmp: Path) -> None:
+    cases = {
+        "wechat_header.txt": (
+            "2024-05-01 10:00:00 小明\n你好\n\n2024-05-01 10:01:00 小红\n你好呀\n",
+            [("小明", "你好"), ("小红", "你好呀")],
+        ),
+        "name_first.txt": (
+            "小明 2024/05/01 10:00:00\n在吗\n小红 2024/05/01 10:01:00\n在\n",
+            [("小明", "在吗"), ("小红", "在")],
+        ),
+        "inline.txt": (
+            "[2024-05-01 10:00] 小明: 第一句\n[2024-05-01 10:01] 小红：第二句\n",
+            [("小明", "第一句"), ("小红", "第二句")],
+        ),
+        "qq.txt": (
+            "2024-05-01 10:00:00 小明(123456)\n在吃什么\n\n"
+            "2024-05-01 10:01:00 小红（654321）\n吃了\n",
+            [("小明", "在吃什么"), ("小红", "吃了")],
+        ),
+        "dialog.txt": (
+            "我: 早安\n对方: 早\n[2024-05-01 08:00] 我: 想你了\n",
+            [("我", "早安"), ("对方", "早"), ("我", "想你了")],
+        ),
+    }
+    for name, (raw, expected) in cases.items():
+        p = tmp / name
+        p.write_text(raw, encoding="utf-8")
+        out = tmp / (name + ".jsonl")
+        run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+        msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+        got = [(m["speaker"], m["text"]) for m in msgs]
+        assert got == expected, f"{name}: {got} != {expected}"
+        assert any(m["ts"] and m["ts"].startswith("2024-05-01") for m in msgs), (name, msgs)
+
+
+def test_json(tmp: Path) -> None:
+    data = {"messages": [
+        {"timestamp": 1714536000000, "sender": "小明", "content": "早"},
+        {"timestamp": "2024-05-01 12:01:00", "sender": "小红", "content": "早呀"},
+    ]}
+    p = tmp / "chat.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    out = tmp / "chat.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert len(msgs) == 2 and msgs[0]["speaker"] == "小明" and msgs[1]["text"] == "早呀"
+
+
+def test_demo(tmp: Path) -> None:
+    out_jsonl = tmp / "demo.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "out"
+    analyze(out_jsonl, out_dir, cwd=tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+
+    assert 0 <= d["index"]["value"] <= 100
+    assert d["relationship"]["participants"] == 1
+    assert d["relationship"]["me_joined"] is True
+    assert d["relationship"]["them_joined"] is False
+    assert d["counts"]["misread"] >= 1
+    assert d["counts"]["joke_taken"] >= 1
+    assert d["counts"]["mutual"] >= 1
+    assert d["counts"]["overread"] >= 1
+    assert d["their_signals"]["strong"] == []
+    assert len(d["their_signals"]["joke"]) >= 1
+    assert d["claims"][0]["verdict"].startswith("幻觉")
+    assert 30 <= d["index"]["value"] <= 80, d["index"]["value"]
+    for needle in ("自作多情指数", "暧昧期", "普通朋友", "恋爱参与人数", "已等待",
+                   "把礼貌当关心", "把玩笑当暗示", "双向奔赴", "幻觉", "置信度",
+                   "反方证据", "按月趋势", "LLM 复核"):
+        assert needle in report, needle
+    # 新数据段
+    assert d["confidence"]["level"] == "low"  # 44 条 / 6 天
+    assert d["anchors"]["heart_date"] is not None
+    assert d["trend"] and d["trend"][0]["month"] == "2024-05"
+    assert d["counter_evidence"]["items"]
+    # 复核任务与诊断书
+    tasks = json.loads((out_dir / "review_tasks.json").read_text(encoding="utf-8"))
+    assert tasks["tasks"]
+    card = (out_dir / "card.html").read_text(encoding="utf-8")
+    assert "清醒诊断书" in card and "自作多情" in card
+    assert "指数分量" in card and "按月脑补条数" in card
+    assert "可分享文案" in report and "可分享文案" in card
+    assert "复制文案" in card and 'id="ev-from"' in card and "data-d=" in card
+
+
+def test_explicit_signal(tmp: Path) -> None:
+    text = (
+        "[2024-05-01 10:00] 我: 在吗\n"
+        "[2024-05-01 10:01] 对方: 我喜欢你，做我女朋友吧\n"
+        "[2024-05-01 10:02] 我: 你别开玩笑\n"
+        "[2024-05-01 10:03] 对方: 没开玩笑，认真的\n"
+        "[2024-05-02 10:00] 我: 我想你了\n"
+        "[2024-05-02 10:05] 对方: 我也想你\n"
+    )
+    p = tmp / "signal.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "signal.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "signal-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert d["relationship"]["them_joined"] is True
+    assert d["relationship"]["participants"] == 2
+    assert d["claims"][0]["verdict"] == "成立"
+    assert d["index"]["reciprocal_factor"] == 0.35
+
+
+def test_seconds_claim(tmp: Path) -> None:
+    text = (
+        "[2024-05-01 10:00] 我: 在吗\n"
+        "[2024-05-01 10:00] 对方: 在的\n"
+        "[2024-05-01 10:10] 我: 干嘛呢\n"
+        "[2024-05-01 10:10] 对方: 你干嘛\n"
+        "[2024-05-01 10:20] 我: 吃了吗\n"
+        "[2024-05-01 10:20] 对方: 吃了\n"
+    )
+    p = tmp / "quick.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "quick.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "quick-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "TA 总是秒回我", "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert d["claims"][0]["verdict"] in ("成立", "部分成立"), d["claims"][0]
+
+
+def test_dialog_no_ts(tmp: Path) -> None:
+    text = "我: 在吗\n对方: 在\n我: 你是不是喜欢我\n对方: 哈哈\n我: 我当真了哦\n"
+    p = tmp / "nots.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "nots.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "nots-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert d["days"] is None
+    assert d["meta"]["time_ok"] is False
+    assert 0 <= d["index"]["value"] <= 100
+    assert d["trend"] == []
+    assert d["anchors"]["heart_days"] is None
+
+
+def test_wechatexport_format(tmp: Path) -> None:
+    """x0wlx/WeChatExport 的 TXT（[时间] 昵称: 内容）和 JSON（time/who/send/text）。"""
+    txt = (
+        "[2024-05-01 10:00:00] 小明: 在吗\n"
+        "[2024-05-01 10:01:00] 小红: 在的\n"
+    )
+    p = tmp / "wxexport.txt"
+    p.write_text(txt, encoding="utf-8")
+    out = tmp / "wxexport.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert [(m["speaker"], m["text"]) for m in msgs] == [("小明", "在吗"), ("小红", "在的")]
+    assert msgs[0]["ts"] == "2024-05-01 10:00:00"
+
+    data = [
+        {"time": "2024-05-01 10:00:00", "who": "小明", "send": 1, "type": 1, "text": "在吗"},
+        {"time": "2024-05-01 10:01:00", "who": "小红", "send": 0, "type": 1, "text": "在的"},
+    ]
+    jp = tmp / "wxexport.json"
+    jp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    jo = tmp / "wxexport-json.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(jp), "-o", str(jo)], tmp)
+    msgs = [json.loads(l) for l in jo.read_text(encoding="utf-8").splitlines()]
+    # send=1/0 优先于 who：说话人被归一成 我 / 对方
+    assert [(m["speaker"], m["text"]) for m in msgs] == [("我", "在吗"), ("对方", "在的")]
+
+
+def test_pagecopy_format(tmp: Path) -> None:
+    raw = (
+        "=== 微信聊天记录：小明和小红的聊天记录 ===\n"
+        "导出时间：2024-03-02 10:35\n\n"
+        "小红（2024年3月1日 09:15:22）：明天的会议改到下午三点了\n"
+        "小明（2024年3月1日 09:16:04）：收到，我把会议室也顺延一小时\n"
+        "　　小明：那份预算表也一起发吧\n"
+    )
+    p = tmp / "pagecopy.txt"
+    p.write_text(raw, encoding="utf-8")
+    out = tmp / "pagecopy.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert [(m["speaker"], m["text"]) for m in msgs] == [
+        ("小红", "明天的会议改到下午三点了"),
+        ("小明", "收到，我把会议室也顺延一小时"),
+        ("小明", "那份预算表也一起发吧"),
+    ]
+    assert msgs[0]["ts"] == "2024-03-01 09:15:22"
+    assert msgs[2]["ts"] is None
+
+
+CSV_HEADER = "会话,发送时间,发送者,方向,消息类型,内容\n"
+
+
+def test_wetrace_csv(tmp: Path) -> None:
+    raw = (
+        "\ufeff" + CSV_HEADER +
+        '林晚,2024-05-01 20:30:00,林晚,对方,文本,刚下班\n'
+        '林晚,2024-05-01 20:31:00,我,我,文本,"辛苦了，早点休息"\n'
+        '林晚,2024-05-01 20:32:00,系统,系统,系统,对方撤回了一条消息\n'
+        '林晚,2024-05-01 20:33:00,林晚,对方,文本,"好，谢谢，你也早点休息"\n'
+    )
+    p = tmp / "wetrace.csv"
+    p.write_text(raw, encoding="utf-8")
+    out = tmp / "wetrace.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    # 方向=我 → 「我」；方向=对方 → 保留发送者昵称
+    assert [(m["speaker"], m["text"]) for m in msgs] == [
+        ("林晚", "刚下班"),
+        ("我", "辛苦了，早点休息"),
+        ("林晚", "好，谢谢，你也早点休息"),
+    ]
+    assert msgs[0]["ts"] == "2024-05-01 20:30:00"
+
+
+def test_csv_multi_conversation(tmp: Path) -> None:
+    raw = (
+        CSV_HEADER +
+        "林晚,2024-05-01 20:30:00,林晚,对方,文本,在吗\n"
+        "林晚,2024-05-01 20:31:00,我,我,文本,在\n"
+        "同事,2024-05-01 20:32:00,同事,对方,文本,明天开会\n"
+    )
+    p = tmp / "multi.csv"
+    p.write_text(raw, encoding="utf-8")
+    out = tmp / "multi.jsonl"
+    r = subprocess.run([PY, str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)],
+                       cwd=str(tmp), capture_output=True, text=True)
+    assert r.returncode != 0 and "多个会话" in r.stderr
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out), "--conversation", "林晚"], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert len(msgs) == 2
+
+
+def test_encoding_alias_placeholder(tmp: Path) -> None:
+    raw = (
+        "2024-05-01 10:00:00 小明\n你好\n"
+        "2024-05-01 10:01:00 小红\n[图片]\n"
+        "2024-05-01 10:02:00 小红\n在的\n"
+    )
+    p = tmp / "gbk.txt"
+    p.write_bytes(raw.encode("gb18030"))
+    out = tmp / "gbk.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert [(m["speaker"], m["text"]) for m in msgs] == [("小明", "你好"), ("小红", "在的")]
+
+    # 别名合并
+    out2 = tmp / "alias.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out2), "--alias", "小红=小美"], tmp)
+    msgs = [json.loads(l) for l in out2.read_text(encoding="utf-8").splitlines()]
+    assert msgs[1]["speaker"] == "小美"
+
+    # 保留占位消息
+    out3 = tmp / "keep.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out3), "--keep-placeholders"], tmp)
+    msgs = [json.loads(l) for l in out3.read_text(encoding="utf-8").splitlines()]
+    assert any(m["text"] == "[图片]" for m in msgs)
+
+
+def test_slice_images(tmp: Path) -> None:
+    try:
+        from PIL import Image
+    except ImportError:
+        print("  (跳过 slice：没有 Pillow)")
+        return
+    img = Image.new("RGB", (600, 6000), (250, 250, 250))
+    src = tmp / "long.png"
+    img.save(src)
+    out = tmp / "slices"
+    r = run([str(SCRIPTS / "slice_images.py"), str(src), "-o", str(out),
+             "--max-height", "2000", "--overlap", "100"], tmp)
+    parts = sorted(out.glob("*long*.png"))
+    assert len(parts) == 4, [p.name for p in parts]
+    for p in parts:
+        with Image.open(p) as im:
+            assert im.width == 600 and im.height <= 2000
+    assert "4 张" in r.stdout
+
+
+def test_quote_and_review(tmp: Path) -> None:
+    out_jsonl = tmp / "demo2.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "q-review"
+    analyze(out_jsonl, out_dir,
+            "--quote", "哈哈哈哈那你当我男朋友算了",
+            "--quote", "我从来没说过这句话",
+            "--quote", "早点休息，别熬夜，我会心疼的",
+            cwd=tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    verdicts = {q["quote"]: q["verdict"] for q in d["quote_checks"]}
+    assert verdicts["哈哈哈哈那你当我男朋友算了"] == "在对方消息中找到"
+    assert verdicts["我从来没说过这句话"] == "查无此句（幻觉）"
+    assert verdicts["早点休息，别熬夜，我会心疼的"] == "只有你说过"
+    base_index = d["index"]["value"]
+
+    tasks = json.loads((out_dir / "review_tasks.json").read_text(encoding="utf-8"))["tasks"]
+    assert tasks
+    review = []
+    for t in tasks:
+        label = t["rule_guess"]
+        if t["kind"] == "polite":
+            label = "正常互动"
+        elif t["kind"] == "joke":
+            label = "正常打趣"
+        review.append({"id": t["id"], "label": label, "reason": "依据上下文，这句不构成暧昧。"})
+    rv = out_dir / "review.json"
+    rv.write_text(json.dumps(review, ensure_ascii=False), encoding="utf-8")
+    run([str(SCRIPTS / "review_apply.py"), str(out_dir), str(rv)], tmp)
+
+    d2 = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert d2["review"]["applied"] is True
+    assert d2["review"]["count"] == len(review)
+    assert d2["counts"]["misread"] == 0
+    assert d2["counts"]["joke_taken"] == 0
+    assert d2["index"]["value"] < base_index
+    assert (out_dir / "analysis.baseline.json").exists()
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "LLM 复核记录" in report and "启发式 + LLM 复核" in report
+
+
+def test_history(tmp: Path) -> None:
+    out_jsonl = tmp / "demo3.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    hist = tmp / "hist"
+    h1 = tmp / "h1"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--out", str(h1), "--history-dir", str(hist)], tmp)
+    idx1 = json.loads((h1 / "analysis.json").read_text(encoding="utf-8"))["index"]["value"]
+    h2 = tmp / "h2"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--out", str(h2), "--history-dir", str(hist)], tmp)
+    d2 = json.loads((h2 / "analysis.json").read_text(encoding="utf-8"))
+    assert d2["comparison"] and abs(d2["comparison"]["prev_index"] - idx1) < 1e-6
+    assert "复诊对比" in (h2 / "report.md").read_text(encoding="utf-8")
+    recs = [json.loads(l) for l in (hist / "records.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(recs) == 2
+
+
+def test_multi_file_merge(tmp: Path) -> None:
+    out = tmp / "merged.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), str(DEMO), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert len(msgs) == 44  # 重复导出自动去重
+    assert sum(1 for m in msgs if m["speaker"] == "我") == 27
+
+
+def test_calibration(tmp: Path) -> None:
+    """三类样例：两情相悦 < 普通朋友 < 自作多情。"""
+    d = {}
+    for name, other in (("demo", "林晚"), ("neutral", "陈默"), ("mutual", "林晚")):
+        src = SKILL_DIR / "examples" / f"{name}.txt"
+        out_jsonl = tmp / f"cal-{name}.jsonl"
+        out_dir = tmp / f"cal-{name}"
+        run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+        run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", other,
+             "--out", str(out_dir), "--no-history"], tmp)
+        d[name] = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+
+    assert d["mutual"]["relationship"]["them_joined"] is True
+    assert d["mutual"]["claims"][0]["verdict"] == "成立"
+    assert d["neutral"]["relationship"]["participants"] == 0
+    assert d["demo"]["relationship"]["participants"] == 1
+    assert d["mutual"]["index"]["value"] < d["neutral"]["index"]["value"] <= 20
+    assert d["demo"]["index"]["value"] >= 40
+
+
+def test_quote_time(tmp: Path) -> None:
+    out_jsonl = tmp / "demo4.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "quote-time"
+    analyze(out_jsonl, out_dir,
+            "--claim", "他5月5日说过「哈哈哈哈那你当我男朋友算了」",
+            "--claim", "他5月4日说过「哈哈哈哈那你当我男朋友算了」",
+            cwd=tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    by_when = {q["when"]: q for q in d["quote_checks"]}
+    assert by_when["5月5日"]["verdict"] == "在对方消息中找到（时间对得上）"
+    assert by_when["5月4日"]["verdict"].startswith("时间对不上")
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "你说的时段" in report and "时间对不上" in report
+
+    # 显式 quote + quote-when（含年份的精确日期）
+    out_dir2 = tmp / "quote-time2"
+    analyze(out_jsonl, out_dir2,
+            "--quote", "哈哈哈哈那你当我男朋友算了", "--quote-when", "2024年5月5日",
+            cwd=tmp)
+    d2 = json.loads((out_dir2 / "analysis.json").read_text(encoding="utf-8"))
+    assert d2["quote_checks"][0]["verdict"] == "在对方消息中找到（时间对得上）"
+
+
+def test_quote_me_and_bidirectional(tmp: Path) -> None:
+    out_jsonl = tmp / "demo6.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "quote-me"
+    analyze(out_jsonl, out_dir,
+            "--quote", "普通朋友",
+            "--quote-me", "早点休息，别熬夜，我会心疼的",
+            "--claim", "我说过「我当真了哦」",
+            cwd=tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    by_q = {q["quote"]: q for q in d["quote_checks"]}
+    both = by_q["普通朋友"]
+    assert both["verdict"] == "在对方消息中找到"
+    assert both["counts"]["me"] >= 1 and both["counts"]["other"] >= 1
+    mine = by_q["早点休息，别熬夜，我会心疼的"]
+    assert mine["speaker"] == "me"
+    assert mine["verdict"] == "在你说过的消息中找到"
+    claim_q = by_q["我当真了哦"]
+    assert claim_q["speaker"] == "me" and claim_q["verdict"] == "在你说过的消息中找到"
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "双向对比" in report and "1 条两边都说过" in report
+    assert "你 1 次 · TA 1 次" in report
+
+
+def test_redact_and_filter_card(tmp: Path) -> None:
+    out_jsonl = tmp / "demo5.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "redact"
+    analyze(out_jsonl, out_dir, "--redact", cwd=tmp)
+    raw = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    view = json.loads((out_dir / "analysis.redacted.json").read_text(encoding="utf-8"))
+    assert raw["meta"]["me"] == "我" and view["meta"]["me"] == "A"
+    assert view["meta"]["other"] == "B"
+    assert "林晚" in (out_dir / "analysis.json").read_text(encoding="utf-8")
+    assert "林晚" not in (out_dir / "analysis.redacted.json").read_text(encoding="utf-8")
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    card = (out_dir / "card.html").read_text(encoding="utf-8")
+    assert "林晚" not in report and "林晚" not in card
+    assert "已脱敏" in report and "已脱敏" in card
+    assert "你（A）" in report
+    assert "证据筛选" in card and "data-f=" in card and "addEventListener" in card
+    assert 'id="ev-q"' in card
+    # JS 语法（有 node 时）
+    node = shutil.which("node")
+    if node:
+        m = re.search(r"<script>(.*?)</script>", card, re.S)
+        assert m
+        js = tmp / "card.js"
+        js.write_text(m.group(1), encoding="utf-8")
+        r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+def test_custom_redact_labels(tmp: Path) -> None:
+    text = (
+        "[2024-05-01 10:00] 我: 在吗\n"
+        "[2024-05-01 10:01] 对方: 在的\n"
+        "[2024-05-01 10:02] 路人: 路过看看\n"
+        "[2024-05-01 10:03] 我: 你好\n"
+    )
+    p = tmp / "three.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "three.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "three"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--quote", "路过看看", "--redact-labels", "甲,乙",
+         "--out", str(out_dir), "--no-history"], tmp)
+    view = json.loads((out_dir / "analysis.redacted.json").read_text(encoding="utf-8"))
+    assert view["meta"]["me"] == "甲" and view["meta"]["other"] == "乙"
+    assert view["quote_checks"][0]["verdict"] == "出自别人（丙）"
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "你（甲）" in report and "路人" not in report
+    card = (out_dir / "card.html").read_text(encoding="utf-8")
+    assert "路人" not in card
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
+        tmp = Path(td)
+        for fn in (test_normalize_formats, test_json, test_demo, test_explicit_signal,
+                   test_seconds_claim, test_dialog_no_ts, test_wechatexport_format,
+                   test_pagecopy_format, test_wetrace_csv, test_csv_multi_conversation,
+                   test_encoding_alias_placeholder, test_slice_images,
+                   test_quote_and_review, test_history,
+                   test_multi_file_merge, test_calibration,
+                   test_quote_time, test_quote_me_and_bidirectional,
+                   test_redact_and_filter_card, test_custom_redact_labels):
+            fn(tmp)
+            print(f"PASS {fn.__name__}")
+    print("全部自测通过。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
