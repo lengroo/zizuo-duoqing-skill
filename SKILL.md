@@ -62,6 +62,8 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
   时间也记得的话，可加 `--quote-when "上周"`（与 `--quote` 按顺序对应，可省）；或把时间和引文写进同一条主张
   （如 `--claim "他上周说过「想你了」"`）。时间词（昨天/上周/上个月/5月1日/2024-05-01 等）会换算成日期，
   引文核对会多判「时间对得上 / 时间对不上 / 时间无法核对」。
+  主张本身带时间词（如 `--claim "他上周说喜欢我"`）时，也会核对明确信号是否在那个时段；
+  有信号但不在你说的时间 → 判「**幻觉（时间对不上）**」。
   用户记得的是**自己**说过的原话时，加 `--quote-me "你说过的话"`（可配 `--quote-me-when`）；主张里写
   「我说过「……」」也会自动算你这一侧。每条引文会同时统计「你 N 次 / TA M 次」，并给一行双向对比。
 - 要给用户截图/分享时加 `--redact`：`report.md` / `card.html` / `analysis.redacted.json` 里的真实昵称
@@ -70,6 +72,8 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
   可再列其他人；用「甲,乙」时其他参与者自动排 丙、丁…）。
 - 产物：`analysis.json`、`report.md`、`card.html`（一页诊断书，可截图分享）、`review_tasks.json`（下一步要用）。
 - 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/`，已有旧版 `~/.dsh/zizuo-duoqing/history/` 时继续用旧目录；可用环境变量 `ZIZUO_DUOQING_HISTORY_DIR` 或 `--history-dir` 指定）；再跑一次会自动在报告里出现「复诊对比」。不想记历史就加 `--no-history`。
+  复诊对比后面会带一行「历史指数（最近 N 次）」曲线；想看完整档案可跑
+  `python3 <skill>/scripts/history.py [--history-dir DIR] [--pair "你→对方"]`。
 - 看输出里的「置信度」：样本 <50 条 / 任一方 <15 条 / 跨度 <3 天 → 低，必须在回复里说「样本偏小，仅供参考」。
 
 ### 4. LLM 语义复核（默认要做）
@@ -97,7 +101,7 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
 
 | kind | 可选 label |
 | --- | --- |
-| claim | 成立 / 幻觉（玩笑当表白）/ 幻觉（过度解读）/ 幻觉（查无此条）/ 无法核实 |
+| claim | 成立 / 幻觉（玩笑当表白）/ 幻觉（过度解读）/ 幻觉（查无此条）/ 幻觉（时间对不上）/ 无法核实 |
 | signal | 明确好感 / 玩笑 / 普通相处 / 不确定 |
 | polite | 确实误读（对方只是客套，你当成了暧昧）/ 正常互动 |
 | joke | 真的当真了（把玩笑当暗示去确认）/ 正常打趣 |

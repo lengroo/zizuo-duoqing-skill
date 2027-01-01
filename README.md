@@ -21,13 +21,13 @@
   - 恋爱参与人数 x/2；已加入 / 尚未加入；已等待天数
   - 把礼貌当关心、把玩笑当暗示、把普通聊天当双向奔赴的次数
 - **证据核验**：
-  - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条）
+  - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条 / **时间对不上**）；主张里带时间词也会核对
   - **引文逐字核对**：这句原话是谁说的、有没有说过、时间对不对；支持「你」和「TA」双向对比
   - **LLM 逐条语义复核**：规则先召回候选，模型读上下文逐条定性（明确好感 / 玩笑 / 朋友式关心 / 脑补…）
   - 置信度（样本量 / 跨度不足会降级并提示「仅供参考」）
   - 反方证据（TA 也可能在意你的量化迹象）
   - 时间锚点（认识天数、第一次心动/试探、最近一次主动）与按月趋势
-  - 复诊对比（同一对「你→对方」的历史指数）
+  - 复诊对比与历史指数曲线（同一对「你→对方」）；`history.py` 可查看带迷你曲线图的复诊档案
 - **输出**：
   - `report.md`：完整报告（Markdown）
   - `card.html`：一页诊断书（可截图/打印，支持证据分类、关键词搜索、日期筛选、复制分享文案）
@@ -74,11 +74,13 @@ python3 scripts/review_apply.py out out/review.json
 | `analyze.py` | `--claim "TA 喜欢我"`（可多次）、`--quote "TA 说过的话"`、`--quote-when "上周"`、`--quote-me "你说过的话"`、`--quote-me-when "上周"`、`--redact`、`--redact-labels "甲,乙"`、`--no-history`、`--history-dir DIR` |
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
-| `selftest.py` | 无参数，跑 21 项回归自测 |
+| `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
+| `selftest.py` | 无参数，跑 22 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
 > 已有旧版 `~/.dsh/zizuo-duoqing/history/` 时继续用旧目录，也可用环境变量 `ZIZUO_DUOQING_HISTORY_DIR` 指定），下次自动显示复诊对比。
+> 想看完整历史：`python3 scripts/history.py --history-dir <目录>`。
 
 ---
 
@@ -101,7 +103,8 @@ zizuo-duoqing/
 │   ├── review_apply.py       # 合并 LLM 复核结果并重算
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
-│   └── selftest.py           # 21 项自测
+│   ├── history.py            # 复诊历史查看器（迷你曲线）
+│   └── selftest.py           # 22 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

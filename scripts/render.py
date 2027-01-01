@@ -114,6 +114,10 @@ def render_report(d: dict) -> str:
         L.append(f"> 复诊对比：上次（{cmp_.get('prev_time', '上次')}）"
                  f"{cmp_['prev_index']:.2f}% → 本次 {idx['value']:.2f}%"
                  f"（{arrow}{abs(delta):.2f} 个百分点）")
+    series = d.get("history_series") or []
+    if len(series) >= 2:
+        vals = " → ".join(f"{p['index']:.2f}%" for p in series[-6:])
+        L.append(f"> 历史指数（最近 {min(len(series), 6)} 次）：{vals}")
     if conf.get("level") == "low":
         L.append(f"> 样本提示：{conf.get('note', '样本偏小，仅供参考。')}")
     L.append("")
@@ -489,8 +493,12 @@ def build_card(d: dict) -> str:
     cmp_html = ""
     if d.get("comparison"):
         cmp_ = d["comparison"]
+        series = d.get("history_series") or []
+        ser = ""
+        if len(series) >= 2:
+            ser = "<br>历史指数：" + " → ".join(f"{p['index']:.1f}%" for p in series[-5:])
         cmp_html = (f'<p class="cmp">复诊对比：上次 {cmp_["prev_index"]:.2f}% → '
-                    f'本次 {idx["value"]:.2f}%</p>')
+                    f'本次 {idx["value"]:.2f}%{ser}</p>')
     review_html = ""
     if d.get("review_items"):
         rows = "".join(

@@ -373,9 +373,13 @@ def test_history(tmp: Path) -> None:
          "--out", str(h2), "--history-dir", str(hist)], tmp)
     d2 = json.loads((h2 / "analysis.json").read_text(encoding="utf-8"))
     assert d2["comparison"] and abs(d2["comparison"]["prev_index"] - idx1) < 1e-6
-    assert "复诊对比" in (h2 / "report.md").read_text(encoding="utf-8")
+    assert len(d2.get("history_series", [])) == 2
+    report2 = (h2 / "report.md").read_text(encoding="utf-8")
+    assert "复诊对比" in report2 and "历史指数" in report2
     recs = [json.loads(l) for l in (hist / "records.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(recs) == 2
+    r = run([str(SCRIPTS / "history.py"), "--history-dir", str(hist)], tmp)
+    assert "■ 我→林晚" in r.stdout and "%" in r.stdout
 
 
 def test_history_dir_env(tmp: Path) -> None:
@@ -519,6 +523,25 @@ def test_custom_redact_labels(tmp: Path) -> None:
     assert "路人" not in card
 
 
+def test_claim_time(tmp: Path) -> None:
+    """主张带时间词时，要核对明确信号是否落在那个时段。"""
+    src = SKILL_DIR / "examples" / "mutual.txt"
+    out_jsonl = tmp / "mutual-time.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "claim-time"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--claim", "他2024年6月1日说过喜欢我",
+         "--claim", "他2024年6月2日说过喜欢我",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    by_claim = {c["claim"]: c for c in d["claims"]}
+    assert by_claim["他2024年6月1日说过喜欢我"]["verdict"] == "成立"
+    assert by_claim["他2024年6月2日说过喜欢我"]["verdict"] == "幻觉（时间对不上）"
+    tasks = json.loads((out_dir / "review_tasks.json").read_text(encoding="utf-8"))["tasks"]
+    claim_task = [t for t in tasks if t["kind"] == "claim"][0]
+    assert "幻觉（时间对不上）" in claim_task["labels"]
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -529,7 +552,8 @@ def main() -> int:
                    test_quote_and_review, test_history, test_history_dir_env,
                    test_multi_file_merge, test_calibration,
                    test_quote_time, test_quote_me_and_bidirectional,
-                   test_redact_and_filter_card, test_custom_redact_labels):
+                   test_redact_and_filter_card, test_custom_redact_labels,
+                   test_claim_time):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

@@ -504,12 +504,42 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
             has_strong = any(k == "strong" for k in kinds.values())
             has_joke = any(k == "joke" for k in kinds.values())
             has_ambig = any(k == "ambiguous" for k in kinds.values())
+            hint = parse_time_hint(claim)
+            dated_n = 0
+            in_range = False
+            strong_in_range = False
+            if hint and hit_idx:
+                md = {(x.month, x.day) for x in hint[1]} if hint[2] else None
+                for i in hit_idx:
+                    if dt[i] is None:
+                        continue
+                    dated_n += 1
+                    ok = ((dt[i].month, dt[i].day) in md) if hint[2] else (dt[i].date() in hint[1])
+                    if ok:
+                        in_range = True
+                        if kinds.get(i) == "strong":
+                            strong_in_range = True
+                res["when"] = hint[0]
+                res["expected_text"] = (
+                    "、".join(f"{x.month}月{x.day}日" for x in sorted(hint[1]))
+                    if hint[2] else fmt_date_set(hint[1])
+                )
 
             if feeling:
                 if has_strong:
-                    res.update(verdict="成立", weight=0.0,
-                               note="字面上找到了明确的情感信号；请结合上下文确认对方是否认真，"
-                                    "以及这句是不是在回应你。")
+                    if hint and dated_n and not strong_in_range:
+                        res.update(verdict="幻觉（时间对不上）", weight=0.75,
+                                   note=f"字面上有明确信号，但不在你说的时段（{res.get('expected_text', '')}）；"
+                                        "请核对时间。")
+                    elif hint:
+                        note = ("字面上找到了明确的情感信号，时间也对得上；请结合上下文确认对方是否认真。"
+                                if dated_n and strong_in_range else
+                                "字面上找到了明确的情感信号；记录缺少时间戳，时间无法核对。")
+                        res.update(verdict="成立", weight=0.0, note=note)
+                    else:
+                        res.update(verdict="成立", weight=0.0,
+                                   note="字面上找到了明确的情感信号；请结合上下文确认对方是否认真，"
+                                        "以及这句是不是在回应你。")
                 elif hit_idx:
                     if has_joke and not has_ambig:
                         res.update(verdict="幻觉（玩笑当表白）", weight=0.75,
@@ -526,8 +556,15 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                                     "只说明这个结论在聊天记录里没有支撑。")
             else:
                 if hit_idx:
-                    res.update(verdict="成立", weight=0.0,
-                               note="相关句子存在。但记住：关心 / 见面 / 请你吃东西 ≠ 喜欢。")
+                    if hint and dated_n and not in_range:
+                        res.update(verdict="幻觉（时间对不上）", weight=0.75,
+                                   note=f"相关句子存在，但不在你说的时段（{res.get('expected_text', '')}）；"
+                                        "请核对时间。")
+                    else:
+                        note = "相关句子存在。但记住：关心 / 见面 / 请你吃东西 ≠ 喜欢。"
+                        if hint and in_range:
+                            note = "相关句子存在，时间也对得上。但记住：关心 / 见面 / 请你吃东西 ≠ 喜欢。"
+                        res.update(verdict="成立", weight=0.0, note=note)
                 else:
                     res.update(verdict="幻觉（查无此条）", weight=1.0,
                                note="记录里找不到相关原话。")
@@ -910,6 +947,7 @@ CLAIM_WEIGHTS = {
     "幻觉（过度解读）": 0.5,
     "幻觉（查无此条）": 1.0,
     "幻觉（与记录不符）": 1.0,
+    "幻觉（时间对不上）": 0.75,
     "幻觉": 1.0,
 }
 
@@ -1006,7 +1044,8 @@ def build_review_tasks(msgs: list[dict], data: dict, me: str, other: str) -> dic
         if not hits:
             continue
         add(f"claim-{k}", "claim",
-            ["成立", "幻觉（玩笑当表白）", "幻觉（过度解读）", "幻觉（查无此条）", "无法核实"],
+            ["成立", "幻觉（玩笑当表白）", "幻觉（过度解读）", "幻觉（查无此条）",
+             "幻觉（时间对不上）", "无法核实"],
             cl["verdict"], hits[:3], 1, claim=cl["claim"], claim_index=k)
 
     guesses = {"strong": "明确好感", "joke": "玩笑", "ambiguous": "普通相处"}
@@ -1101,6 +1140,24 @@ def compare_with_history(history_dir: Path, data: dict) -> dict | None:
         "prev_n": prev.get("n"),
         "delta": round(data["index"]["value"] - prev_index, 2),
     }
+
+
+def history_series(history_dir: Path, me: str, other: str) -> list[dict]:
+    """同一对「你→对方」的历史指数（按记录顺序）。"""
+    file = Path(history_dir) / "records.jsonl"
+    key = _history_key(me, other)
+    out = []
+    for r in load_history_records(file):
+        if r.get("key") != key:
+            continue
+        try:
+            out.append({
+                "time": r.get("time") or r.get("generated_at") or "",
+                "index": float(r["index"]),
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def record_history(history_dir: Path, data: dict) -> str:
@@ -1302,10 +1359,16 @@ def main() -> int:
     data = analyze(filtered, me, other, claims, claim_source, me_source, skipped,
                    all_msgs=msgs, quotes=quotes)
 
+    data["history_series"] = []
     if not args.no_history:
         hdir = Path(args.history_dir) if args.history_dir else default_history_dir()
+        prev_series = history_series(hdir, me, other)
         data["comparison"] = compare_with_history(hdir, data)
         record_history(hdir, data)
+        data["history_series"] = prev_series[-9:] + [{
+            "time": data["meta"]["generated_at"],
+            "index": data["index"]["value"],
+        }]
 
     if args.redact_labels:
         labels = [x.strip() for x in re.split(r"[,，/、\s]+", args.redact_labels) if x.strip()]

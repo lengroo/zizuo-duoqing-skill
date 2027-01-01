@@ -214,6 +214,8 @@ def main() -> int:
 
     if data.get("comparison"):
         data["comparison"]["delta"] = round(score - data["comparison"]["prev_index"], 2)
+    if data.get("history_series"):
+        data["history_series"][-1]["index"] = score
     if data.get("history"):
         update_history_record(data["history"]["file"], data["history"]["id"], data)
 
