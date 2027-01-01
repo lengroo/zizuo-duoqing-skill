@@ -104,6 +104,19 @@ CLAIM_FEELING_RE = re.compile(
 )
 CLAIM_WEAK_RE = re.compile(r"关心|在意|在乎|照顾|体贴|约|见面|请客|请我|出来")
 CLAIM_QUICK_RE = re.compile(r"秒回|回得?快|回消息.{0,4}快|回复.{0,4}快|每次都回")
+# 否定主张（「他不喜欢我」「没说过喜欢我」）：核验方向要反过来。
+# 先剔掉疑问形式（是不是/喜不喜欢…），免得把提问误判成否定。
+_CLAIM_QUESTION_FORM_RE = re.compile(r"是不是|会不会|有没有|喜不喜欢|爱不爱|想不想|在不在意")
+_CLAIM_NEGATED_RE = re.compile(
+    r"(?:不|没|没有|从没|从来没|从未|未曾|并非|不是)"
+    r"(?:说过|表达过|对我|对你|那么|太|真的)?\s*"
+    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思)"
+)
+
+
+def claim_negated(claim: str) -> bool:
+    s = _CLAIM_QUESTION_FORM_RE.sub("", claim)
+    return bool(_CLAIM_NEGATED_RE.search(s) or re.search(r"没意思|不感兴趣|没感觉", s))
 QUESTION_RE = re.compile(r"[?？]|(?:吗|呢|么|嘛)\s*[。.!！~～…]*$")
 
 
@@ -443,7 +456,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
     for claim in claims:
         claim = claim.strip()
         res = {"claim": claim, "verdict": "无法核实", "weight": None,
-               "note": "", "hits": []}
+               "note": "", "hits": [], "negated": claim_negated(claim)}
         if CLAIM_QUICK_RE.search(claim):
             if not time_ok or not their_lat:
                 res["note"] = "记录里没有可用的时间戳，无法计算回复速度。"
@@ -473,7 +486,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     r"(?:我们|咱俩|咱们?)(?:在一起|谈恋爱|交往)",
                     r"对你有(?:意思|好感)",
                 ]
-            if re.search(r"喜欢|爱|心动|暗恋|好感|有意思|表白", claim):
+            if re.search(r"喜欢|爱|心动|暗恋|好感|有意思|没意思|没感觉|表白", claim):
                 terms += [r"(?:喜欢|爱)(?:着|过)?你(?!们|的)", r"对你有(?:意思|好感)"]
             if re.search(r"想我|想念|想你|想见", claim):
                 terms += [r"想你", r"想见你"]
@@ -568,6 +581,19 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                 else:
                     res.update(verdict="幻觉（查无此条）", weight=1.0,
                                note="记录里找不到相关原话。")
+        if res["negated"]:
+            # 否定主张反着判；判错方向是「低估好感」，不是自作多情，权重一律 0
+            if res["verdict"] == "成立":
+                res.update(verdict="幻觉（与记录不符）", weight=0.0,
+                           note="这是否定主张，但记录里恰恰有相反的证据。"
+                                f"原核验：{res['note']} 指数不因此升高。")
+            elif res["verdict"].startswith("幻觉"):
+                res.update(verdict="成立", weight=0.0,
+                           note="记录里确实找不到能推翻你这个否定主张的证据，"
+                                f"你的判断和记录一致。原核验：{res['note']}")
+            elif res["verdict"] == "部分成立":
+                res.update(weight=0.0,
+                           note=f"{res['note']} 这是否定主张，指数不因此升高。")
         claim_results.append(res)
 
     weights_pool = [c["weight"] for c in claim_results if c["weight"] is not None]
@@ -1045,7 +1071,7 @@ def build_review_tasks(msgs: list[dict], data: dict, me: str, other: str) -> dic
             continue
         add(f"claim-{k}", "claim",
             ["成立", "幻觉（玩笑当表白）", "幻觉（过度解读）", "幻觉（查无此条）",
-             "幻觉（时间对不上）", "无法核实"],
+             "幻觉（时间对不上）", "幻觉（与记录不符）", "无法核实"],
             cl["verdict"], hits[:3], 1, claim=cl["claim"], claim_index=k)
 
     guesses = {"strong": "明确好感", "joke": "玩笑", "ambiguous": "普通相处"}

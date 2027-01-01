@@ -553,6 +553,29 @@ def test_claim_time(tmp: Path) -> None:
     assert "幻觉（时间对不上）" in claim_task["labels"]
 
 
+def test_negated_claim(tmp: Path) -> None:
+    """否定主张（他不喜欢我）要反着判；疑问形式（是不是喜欢我）不能误判成否定。"""
+    cases = [
+        ("mutual.txt", "林晚", "他不喜欢我", "幻觉（与记录不符）"),
+        ("mutual.txt", "林晚", "他没说过喜欢我", "幻觉（与记录不符）"),
+        ("mutual.txt", "林晚", "他是不是喜欢我", "成立"),
+        ("mutual.txt", "林晚", "他喜不喜欢我", "成立"),
+        ("neutral.txt", "陈默", "他不喜欢我", "成立"),
+        ("neutral.txt", "陈默", "他对我没意思", "成立"),
+    ]
+    for n, (fname, other, claim, expected) in enumerate(cases):
+        out_jsonl = tmp / f"neg-{n}.jsonl"
+        run([str(SCRIPTS / "normalize.py"), str(SKILL_DIR / "examples" / fname),
+             "-o", str(out_jsonl)], tmp)
+        out_dir = tmp / f"neg-{n}"
+        run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", other,
+             "--claim", claim, "--out", str(out_dir), "--no-history"], tmp)
+        d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+        c = d["claims"][0]
+        assert c["verdict"] == expected, (claim, c)
+        assert c["weight"] == 0.0, (claim, c)  # 否定主张不抬高自作多情指数
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -564,7 +587,7 @@ def main() -> int:
                    test_multi_file_merge, test_calibration,
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
-                   test_claim_time):
+                   test_claim_time, test_negated_claim):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

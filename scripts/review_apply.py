@@ -113,7 +113,9 @@ def main() -> int:
                     continue
             cl = data["claims"][k]
             cl["verdict"] = label
-            cl["weight"] = CLAIM_WEIGHTS.get(label)
+            # 否定主张判错是低估好感，不是自作多情，复核后权重也不升高
+            cl["weight"] = (None if label == "无法核实" else 0.0) \
+                if cl.get("negated") else CLAIM_WEIGHTS.get(label)
             cl["note"] = "【LLM 复核】" + reason
 
         elif kind == "signal":
