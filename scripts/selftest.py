@@ -938,6 +938,27 @@ def test_strong_signal_negation(tmp: Path) -> None:
     assert by_claim["他不是不喜欢我"]["verdict"] == by_claim["他喜欢我"]["verdict"], by_claim
 
 
+def test_weak_claim(tmp: Path) -> None:
+    """「他约我出去/请我吃饭」要能检索到「一起吃饭吧，我请你」。"""
+    lines = [
+        "[2024-05-01 20:00] 我: 今天加班到现在",
+        "[2024-05-01 20:05] 对方: 辛苦了，早点休息，别熬夜",
+        "[2024-05-04 20:00] 我: 周末有空吗",
+        "[2024-05-04 20:05] 对方: 周末一起吃饭吧，我请你",
+    ]
+    src = tmp / "care.txt"
+    src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_jsonl = tmp / "care.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "他约我出去", "--claim", "他请我吃饭",
+         "--out", str(tmp / "care-out"), "--no-history"], tmp)
+    d = json.loads((tmp / "care-out" / "analysis.json").read_text(encoding="utf-8"))
+    for c in d["claims"]:
+        assert c["verdict"] != "幻觉（查无此条）", c
+        assert c["hits"], c
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -953,7 +974,7 @@ def main() -> int:
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
                    test_detail_stats, test_peak_month_and_share,
                    test_effort_and_warmth, test_trend_claim, test_effort_claim,
-                   test_strong_signal_negation):
+                   test_strong_signal_negation, test_weak_claim):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

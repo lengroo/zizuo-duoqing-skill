@@ -797,8 +797,8 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
             if feeling:
                 # 「TA 喜欢我」这类主张：找对你有明确情感指向的句子
                 terms += [
-                    r"(?:喜欢|爱)(?:着|过)?你(?!们|的)",
-                    r"想你了|好想你|很想你|我想你",
+                    r"(?:喜欢|爱)(?:着|过)?你(?![们的人家做穿说写唱画弹跳])",
+                    r"想你了|好想你|很想你|我也想你|我想你(?![帮应知说问请来去看听做])",
                     r"想见你",
                     r"吃醋",
                     r"(?:做|当)我(?:的)?(?:女|男)?朋友",
@@ -806,7 +806,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     r"对你有(?:意思|好感)",
                 ]
             if re.search(r"喜欢|爱|心动|暗恋|好感|有意思|没意思|没感觉|表白", claim):
-                terms += [r"(?:喜欢|爱)(?:着|过)?你(?!们|的)", r"对你有(?:意思|好感)"]
+                terms += [r"(?:喜欢|爱)(?:着|过)?你(?![们的人家做穿说写唱画弹跳])", r"对你有(?:意思|好感)"]
             if re.search(r"想我|想念|想你|想见", claim):
                 terms += [r"想你", r"想见你"]
             if "吃醋" in claim:
@@ -820,7 +820,8 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                           r"早点休息", r"多喝热水", r"注意安全", r"别熬夜",
                           r"记得吃饭", r"辛苦了"]
             if CLAIM_WEAK_RE.search(claim):
-                terms += [r"约", r"见面", r"请你吃", r"一起出去", r"出来玩"]
+                terms += [r"约", r"见面", r"见一面", r"请你吃", r"我请你", r"我请客",
+                          r"一起出去", r"一起吃", r"出来玩", r"出来吃", r"出来见"]
             terms = list(dict.fromkeys(terms))
             if not terms:
                 res["note"] = "主张里没有可检索的关键词；换一种说法试试（如『TA 说过喜欢我』『TA 秒回我』）。"
