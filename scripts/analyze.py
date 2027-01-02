@@ -88,7 +88,8 @@ STRONG_THEIRS_RE = re.compile("|".join([
     r"做我(?:的)?(?:女|男)?朋友",
     r"当我(?:的)?(?:女|男)?朋友",
     r"(?:我们|咱俩|咱们?)(?:在一起|谈恋爱|交往)",
-    r"想你了|好想你|很想你|我想你|我也想你",
+    # 「我想你帮我/应该知道/说件事」是功能句，不是想念。
+    r"想你了|好想你|很想你|我也想你|我想你(?![帮应知说问请来去看听做])",
     r"想见你|想亲你|想抱你",
     r"我吃醋|吃醋了",
     r"非你不可|只喜欢你|最喜欢你",
@@ -172,6 +173,8 @@ def their_strong_kind(text: str) -> str | None:
     if RETRACT_RE.search(text) and not NEG_RETRACT_RE.search(text):
         return "joke"
     if "在一起" in text and BORING_TOGETHER_RE.search(text):
+        return "ambiguous"
+    if "想见你" in text and re.search(r"谈|工作|开会|面试|聊聊正事|当面说", text):
         return "ambiguous"
     return "strong"
 

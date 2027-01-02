@@ -921,6 +921,7 @@ def test_strong_signal_negation(tmp: Path) -> None:
         "[2024-05-01 17:00] 对方: 我不想你了，别闹",
         "[2024-05-01 18:00] 我: 好吧",
         "[2024-05-01 19:00] 对方: 谁喜欢你啊，我朋友喜欢你还差不多",
+        "[2024-05-01 20:00] 对方: 我想你帮我个忙，明天想见你一面谈谈工作",
     ]
     src = tmp / "negation.txt"
     src.write_text("\n".join(lines) + "\n", encoding="utf-8")
