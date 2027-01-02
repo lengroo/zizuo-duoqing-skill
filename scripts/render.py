@@ -89,6 +89,9 @@ def render_report(d: dict) -> str:
     L.append(f"| **自作多情指数** | **{idx['value']:.2f}%** |")
     conf = d.get("confidence") or {}
     L.append(f"| 置信度 | {conf.get('label', '—')} |")
+    prof = d.get("profile") or {}
+    if prof.get("name"):
+        L.append(f"| 自作多情类型 | **{prof['name']}** |")
     day_you = rel.get("days_your", days)
     day_them = rel.get("days_them", days)
     you_day_txt = f"{day_you}" if day_you else "?（无时间戳）"
@@ -107,6 +110,8 @@ def render_report(d: dict) -> str:
         L.append("| 已等待 | —（尚未入场） |")
     L.append("")
     L.append(f"> {d['one_liner']}")
+    if prof.get("line"):
+        L.append(f"> {prof['name']}：{prof['line']}")
     cmp_ = d.get("comparison")
     if cmp_:
         delta = cmp_.get("delta", 0.0)
@@ -276,6 +281,14 @@ def render_report(d: dict) -> str:
     L.append(f"- 平均每条字数：你 {st['avg_chars']['me']:.1f} 字｜对方 {st['avg_chars']['other']:.1f} 字")
     L.append(f"- 连发（同一人连续 ≥2 条）：你 {st['double']['me']} 次｜对方 {st['double']['other']} 次")
     L.append(f"- 聊天时间范围：{meta.get('range') or '未知'}")
+    sil = d.get("silences") or {}
+    if sil.get("count"):
+        lg = sil.get("longest") or {}
+        L.append(f"- 冷场（相邻消息间隔 ≥1 天）：{sil['count']} 次；最长 {lg.get('days', '?')} 天"
+                 f"（{lg.get('from_ts', '?')} → {lg.get('to_ts', '?')}），破冰："
+                 f"你 {sil.get('breaker_me', 0)} 次 / TA {sil.get('breaker_other', 0)} 次")
+    elif meta["time_ok"]:
+        L.append("- 冷场（相邻消息间隔 ≥1 天）：没有（聊得挺连续）")
 
     anc = d.get("anchors") or {}
     if anc.get("first_date") or anc.get("heart_date"):
@@ -440,6 +453,9 @@ def share_text(d: dict) -> str:
     ]
     if conf.get("level") == "low":
         lines.append("（样本偏小，仅供参考）")
+    prof = d.get("profile") or {}
+    if prof.get("name"):
+        lines.append("自作多情类型：" + prof["name"])
     lines.append(f"把礼貌当关心 {c['misread']} 次｜把玩笑当暗示 {c['joke_taken']} 次｜"
                  f"把普通聊天当双向奔赴 {c['mutual']} 条")
     claims = "；".join(f"「{cl['claim']}」→{cl['verdict']}" for cl in d.get("claims", []))
@@ -586,6 +602,11 @@ def build_card(d: dict) -> str:
         '<button class="chipf" id="copy-share" type="button">复制文案</button>'
         '</section>'
     )
+    prof = d.get("profile") or {}
+    profile_html = (
+        f'<div class="profile"><b>{_esc(prof["name"])}</b> — {_esc(prof.get("line", ""))}</div>'
+        if prof.get("name") else ""
+    )
     pct = max(0, min(100, float(idx["value"])))
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -610,6 +631,8 @@ def build_card(d: dict) -> str:
   .bar {{ height:10px; background:#efe9dc; border-radius:999px; overflow:hidden; margin:12px 0 6px; }}
   .bar > i {{ display:block; height:100%; width:{pct:.1f}%; background:linear-gradient(90deg,#d97706,#b91c1c); }}
   .oneliner {{ font-size:14px; margin:10px 0 16px; }}
+  .profile {{ font-size:12px; color:#374151; border-left:3px solid var(--accent);
+             padding:4px 8px; margin:0 0 12px; background:#faf7f0; border-radius:6px; line-height:1.6; }}
   .grid {{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }}
   .tile {{ border:1px solid var(--line); border-radius:14px; padding:10px 12px; background:#fff; }}
   .tile .k {{ font-size:11px; color:var(--muted); }}
@@ -663,6 +686,7 @@ def build_card(d: dict) -> str:
   <div class="big"><span class="num">{idx['value']:.2f}</span><span class="unit">%</span></div>
   <div class="bar"><i></i></div>
   <div class="oneliner">{_esc(d['one_liner'])}</div>
+  {profile_html}
   {cmp_html}
   <div class="grid">
     {tile('你的视角', f"{rel['you_view']} · 第 {day_you if day_you else '?'} 天")}

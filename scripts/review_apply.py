@@ -23,6 +23,7 @@ from analyze import (  # noqa: E402
     CLAIM_WEIGHTS,
     clamp,
     one_liner_for,
+    profile_for,
     score_from_components,
     status_for,
     update_history_record,
@@ -198,6 +199,7 @@ def main() -> int:
     data["index"]["reciprocal_factor"] = factor
     data["index"]["weights"] = weights
     data["one_liner"] = one_liner_for(score, strong, rel["me_joined"])
+    data["profile"] = profile_for(comp, weights, score, strong, rel["me_joined"])
 
     items = []
     for tid in (t["id"] for t in tasks):

@@ -87,6 +87,17 @@ WeTrace 导出的 CSV 表头固定为：
 - CSV 的方向=`我` 记成 `我`，方向=`对方` 保留发送者昵称。
 - 同一个人有备注/昵称两个名字：`normalize.py 记录 --alias "旧名=新名"`（可多次）。
 
+## 4.2 XLSX（WeTrace 的 Excel 等）
+
+- 直接读 `.xlsx`：逐个工作表试，找到能识别的聊天记录表头就按 CSV 规则解析；
+  共享字符串与内联字符串都支持。
+- 表头与 CSV 相同：`会话,发送时间,发送者,方向,消息类型,内容`（英文别名也认）。
+- 多个会话同样用 `--conversation <会话名>` 过滤，`方向=系统` 的行跳过。
+
+  ```bash
+  python3 normalize.py WeTrace-export.xlsx -o messages.jsonl --conversation 林晚
+  ```
+
 ## 5. PageCopy 剪贴板文本
 
 chenweilie/pagecopy 的「一键复制」结果是：
@@ -142,6 +153,7 @@ python3 normalize.py pagecopy.txt -o messages.jsonl
 - **天数不对**：天数 = 第一条到末条消息的自然日跨度，不是「你们认识多久」。
 - **对方明确说「我不喜欢你」**：会被否定词规则排除，不算信号；「没开玩笑，认真的」也不会被当成撤回。
 - **CSV 报「包含多个会话」**：按提示列出的名字加 `--conversation <名字>` 再跑一次。
-- **WeTrace 的 Excel/HTML/SVG**：不能直接读，改导 CSV 或 PNG 长图。
+- **WeTrace 的 Excel(.xlsx)**：`normalize.py 导出.xlsx` 可直接读；HTML/SVG 不能直接读，
+  改导 CSV / XLSX / PNG 长图。
 - **多个分段导出**：`normalize.py 第一段.txt 第二段.txt ... -o messages.jsonl` 一起传；
   按时间排序合并，时间+说话人+内容完全相同的消息会自动去重（没有时间戳的消息不去重）。

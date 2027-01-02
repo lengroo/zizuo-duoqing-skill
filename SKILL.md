@@ -1,6 +1,6 @@
 ---
 name: zizuo-duoqing
-description: 自作多情检测：导入微信/QQ/WhatsApp/Telegram 聊天记录（TXT/JSON/CSV，兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等）或聊天截图（PNG/JPEG），算出自作多情指数、你的「暧昧期」天数与对方的「普通朋友」天数、恋爱参与人数（如 1/2）、把礼貌当关心/玩笑当暗示/普通聊天当双向奔赴的次数，并核验「TA 喜欢我」的证据、逐字核对引文、检测幻觉。带 LLM 逐条语义复核、置信度、反方证据、复诊对比和一页诊断书。用户说「自作多情」「我是不是想多了」「分析一下我们的聊天记录」「TA 到底喜不喜欢我」「帮我找 TA 喜欢我的证据」「微信聊天记录怎么导出」「/zizuo-duoqing」时使用。
+description: 自作多情检测：导入微信/QQ/WhatsApp/Telegram 聊天记录（TXT/JSON/CSV/XLSX，兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等）或聊天截图（PNG/JPEG），算出自作多情指数、你的「暧昧期」天数与对方的「普通朋友」天数、恋爱参与人数（如 1/2）、把礼貌当关心/玩笑当暗示/普通聊天当双向奔赴的次数，并核验「TA 喜欢我」的证据、逐字核对引文、检测幻觉。带 LLM 逐条语义复核、置信度、反方证据、复诊对比、自作多情类型学、冷场破冰统计和一页诊断书。用户说「自作多情」「我是不是想多了」「分析一下我们的聊天记录」「TA 到底喜不喜欢我」「帮我找 TA 喜欢我的证据」「微信聊天记录怎么导出」「/zizuo-duoqing」时使用。
 ---
 
 # 自作多情检测（zizuo-duoqing）
@@ -10,7 +10,7 @@ description: 自作多情检测：导入微信/QQ/WhatsApp/Telegram 聊天记录
 
 ## 输入
 
-- 微信/QQ/WhatsApp/Telegram 聊天记录 TXT / JSON / CSV（兼容 WeChatExport 的 TXT/JSON、WeTrace 的 CSV、PageCopy 的剪贴板文本、WhatsApp 安卓/iOS 导出 TXT、Telegram Desktop 导出的 JSON）；
+- 微信/QQ/WhatsApp/Telegram 聊天记录 TXT / JSON / CSV / XLSX（兼容 WeChatExport 的 TXT/JSON、WeTrace 的 CSV/XLSX、PageCopy 的剪贴板文本、WhatsApp 安卓/iOS 导出 TXT、Telegram Desktop 导出的 JSON）；
 - 聊天截图 PNG / JPEG（用视觉转写；超长图先切片，见下）；
 - 用户直接粘贴在消息里的记录（一行一条 `我: 内容` 存成 txt 再标准化）。
 
@@ -34,7 +34,7 @@ python3 <skill>/scripts/normalize.py <记录文件> [更多记录文件…] -o /
 
 - 编码自动识别（UTF-8 / UTF-16 / GB18030）；`[图片]/[语音]/[表情]` 这类纯占位消息默认忽略（加 `--keep-placeholders` 保留）。
 - 多个文件可以一起传（分段导出、多张截图转写）：按时间合并，完全重复（时间+说话人+内容）的消息自动去重。
-- CSV 有多个会话会报错并列出名字 → 加 `--conversation <名字>` 选一个。
+- CSV/XLSX 有多个会话会报错并列出名字 → 加 `--conversation <名字>` 选一个。
 - 若说「无法识别格式」：读 `<skill>/references/formats.md`，手工整成行格式 `[时间] 我: 内容` 再试。
 
 ### 2. 聊天截图 → 转写 → 标准化
@@ -127,6 +127,7 @@ python3 <skill>/scripts/analyze.py /tmp/zizuo-duoqing/messages.jsonl \
 - 幻觉检测：主张结论 + 引文核对（哪些原话 TA 真说过、哪些查无此句/只有你说过/出自别人）+ 明确信号条数。
 - 挑 2–3 条真实证据（原文 + 时间），并给三大误读次数：礼貌当关心、玩笑当暗示、普通聊天当双向奔赴。
 - 提一句反方证据（TA 也可能在意的量化迹象）和复诊对比（如果有）；低置信度时必须提醒样本偏小。
+- 带上「自作多情类型」（报告核心表里的 type name + 一句 line），以及冷场/破冰：最长冷场几天、之后谁先开口。
 - 若当前环境有卡片/可视化工具（如 DSH 的 `dsh-ui`），可选用它展示关键数字；不是必须。
 - `card.html` 里的「证据筛选」可以按 幻觉/引文、礼貌、玩笑、脑补、复核、反方 筛选，顶部搜索框按关键词搜，
   还能选起止日期（只筛带时间的条目），旁边有重置按钮。

@@ -938,6 +938,31 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     rec["misread"] += 1
         trend = [months[k] for k in sorted(months)]
 
+    # ---- 冷场 / 破冰（相邻消息间隔 ≥ 1 天）
+    silences: dict = {"count": 0, "breaker_me": 0, "breaker_other": 0,
+                      "longest": None, "sample": []}
+    if time_ok:
+        gaps = []
+        for i in range(1, n):
+            if not dt[i] or not dt[i - 1]:
+                continue
+            sec = (dt[i] - dt[i - 1]).total_seconds()
+            if sec >= 86400:
+                gaps.append({
+                    "days": round(sec / 86400, 1),
+                    "from_ts": fmt_ts(msgs[i - 1].get("ts")),
+                    "to_ts": fmt_ts(msgs[i].get("ts")),
+                    "breaker": "me" if msgs[i]["speaker"] == me else "other",
+                })
+        if gaps:
+            silences = {
+                "count": len(gaps),
+                "breaker_me": sum(1 for g in gaps if g["breaker"] == "me"),
+                "breaker_other": sum(1 for g in gaps if g["breaker"] == "other"),
+                "longest": max(gaps, key=lambda g: g["days"]),
+                "sample": sorted(gaps, key=lambda g: -g["days"])[:5],
+            }
+
     # ---- 置信度
     if n < 50 or m_count < 15 or o_count < 15 or (span_days is not None and span_days < 3):
         confidence = {
@@ -988,6 +1013,9 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         items.append(f"TA 平均每条 {stats['avg_chars']['other']:.1f} 字，你 {stats['avg_chars']['me']:.1f} 字")
     if strong:
         items.append(f"TA 有 {len(strong)} 条明确情感表达（需确认是否认真）")
+    if silences.get("count") and silences["breaker_other"] >= silences["breaker_me"] and silences["breaker_other"] > 0:
+        items.append(f"冷场（间隔 ≥1 天）后 TA 先开口 {silences['breaker_other']} 次，"
+                     f"你 {silences['breaker_me']} 次")
     counter_evidence = {
         "items": items or ["从主动发起、回复速度、发问、字数这几项看，TA 那一侧没有明显偏向你的量化信号（不代表不喜欢）。"],
         "note": "这些不能证明喜欢，只是把数据的另一面也摆出来：别急着只往坏处想。",
@@ -1041,6 +1069,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "confidence": confidence,
         "anchors": anchors,
         "trend": trend,
+        "silences": silences,
         "quote_checks": quote_checks,
         "counter_evidence": counter_evidence,
         "counts": counts,
@@ -1064,6 +1093,8 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "review": {"applied": False},
         "review_items": [],
     }
+    data["profile"] = profile_for(data["index"]["components"], weights, score,
+                                  bool(strong), me_joined)
     return data
 
 
@@ -1124,6 +1155,43 @@ def status_for(strong: bool, joke_strong: bool) -> tuple[str, str]:
     if joke_strong:
         return "尚未加入（只有玩笑式表达，未采信）", "普通朋友"
     return "尚未加入", "普通朋友"
+
+
+PROFILE_TYPES = {
+    "one_sided": ("主动上头型", "你的消息比对方多出一截——热情主要从你这边来。"),
+    "brain_density": ("内心戏导演型", "你没多少实锤，心里却已经拍完一整部连续剧——导演、编剧、主演都是你。"),
+    "polite_misread_rate": ("客套翻译机型", "TA 一句「谢谢 / 好的 / 哈哈」，你都能翻译成「在意」——这台翻译机该关机了。"),
+    "claim_hallucination_rate": ("证据炼金术师型", "你手里的「证据」多半经不起逐字核对——炼金术不是化学。"),
+}
+
+
+def profile_for(components: dict, weights: dict, score: float, strong: bool,
+                me_joined: bool) -> dict:
+    """根据四个分量的加权贡献给「自作多情类型」。"""
+    if not me_joined:
+        return {"key": "observer", "name": "旁观者型",
+                "line": "记录里还没看到你上头的证据——这题可能不是你。"}
+    if strong:
+        return {"key": "mutual", "name": "双向候选人",
+                "line": "对方也有明确表态——先别急着给自己贴自作多情标签，去确认。"}
+    if score < 20:
+        return {"key": "clear", "name": "清醒旁观型",
+                "line": "数据没看出多少自作多情，先别自我怀疑。"}
+    pairs = [("one_sided", "s1"), ("brain_density", "s2"),
+             ("polite_misread_rate", "s3"), ("claim_hallucination_rate", "s4")]
+    best_key, best_val = None, 0.0
+    for ck, wk in pairs:
+        v = components.get(ck)
+        if v is None:
+            continue
+        val = float(v) * float(weights.get(wk, 0))
+        if val > best_val:
+            best_val, best_key = val, ck
+    if not best_key:
+        return {"key": "balanced", "name": "均衡观察型",
+                "line": "各项都不突出——目前看还算正常。"}
+    name, line = PROFILE_TYPES[best_key]
+    return {"key": best_key, "name": name, "line": line}
 
 
 def _ctx_windows(msgs: list[dict], marks: list[int], me: str, radius: int = 2,

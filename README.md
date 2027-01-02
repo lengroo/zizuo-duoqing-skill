@@ -13,13 +13,14 @@
 
 ## 功能一览
 
-- **输入**：微信 / QQ / WhatsApp / Telegram 聊天记录 TXT、JSON、CSV（兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等），
+- **输入**：微信 / QQ / WhatsApp / Telegram 聊天记录 TXT、JSON、CSV、XLSX（兼容 WeChatExport、WeTrace、PageCopy、WhatsApp 导出、Telegram Desktop JSON 等），
   聊天截图 PNG/JPEG（由 AI 视觉转写；超长截图自动切片），或直接粘贴的对话文本。
 - **核心数字**：
   - 自作多情指数（0–100%，带置信度）
   - 你的视角：暧昧期 · 第 X 天；对方的视角：普通朋友 · 第 Y 天
   - 恋爱参与人数 x/2；已加入 / 尚未加入；已等待天数
   - 把礼貌当关心、把玩笑当暗示、把普通聊天当双向奔赴的次数
+  - **自作多情类型**：主动上头型 / 内心戏导演型 / 客套翻译机型 / 证据炼金术师型（按四个分量的加权贡献判定）
 - **证据核验**：
   - 主张核验（成立 / 幻觉：玩笑当表白 / 过度解读 / 查无此条 / **时间对不上** / **与记录不符**）；主张里带时间词也会核对，否定主张（「他不喜欢我」）反着判；「他主动找我」「他每天都找我」用会话发起/聊天天数统计核验；「他回我消息很慢/已读不回」用回复间隔中位数与会话收尾比例核，「我们聊得很暧昧」按信号类型核；「只对我好/备胎/忽冷忽热」这类诚实标注核验不了并摆出数据
   - **引文逐字核对**：这句原话是谁说的、有没有说过、时间对不对；支持「你」和「TA」双向对比
@@ -27,6 +28,7 @@
   - 置信度（样本量 / 跨度不足会降级并提示「仅供参考」）
   - 反方证据（TA 也可能在意你的量化迹象）
   - 时间锚点（认识天数、第一次心动/试探、最近一次主动）与按月趋势
+  - **冷场与破冰**：相邻消息间隔 ≥1 天的次数、最长冷场、之后谁先开口
   - 复诊对比与历史指数曲线（同一对「你→对方」）；`history.py` 可查看带迷你曲线图的复诊档案
 - **输出**：
   - `report.md`：完整报告（Markdown）
@@ -55,7 +57,7 @@
 需要 Python 3.10+（`str | None` 类型写法），其余只用标准库；长图切片需要 Pillow（可选）。
 
 ```bash
-# 1) 标准化：TXT / JSON / CSV，可多个文件合并去重
+# 1) 标准化：TXT / JSON / CSV / XLSX，可多个文件合并去重
 python3 scripts/normalize.py chat.txt -o messages.jsonl
 
 # 2) 初算：生成 analysis.json / report.md / card.html / review_tasks.json
@@ -70,12 +72,12 @@ python3 scripts/review_apply.py out out/review.json
 
 | 脚本 | 参数 |
 | --- | --- |
-| `normalize.py` | `--conversation 会话名`（CSV 多会话）、`--alias "旧名=新名"`（合并昵称）、`--keep-placeholders` |
+| `normalize.py` | `--conversation 会话名`（CSV/XLSX 多会话）、`--alias "旧名=新名"`（合并昵称）、`--keep-placeholders` |
 | `analyze.py` | `--claim "TA 喜欢我"`（可多次）、`--quote "TA 说过的话"`、`--quote-when "上周"`、`--quote-me "你说过的话"`、`--quote-me-when "上周"`、`--redact`、`--redact-labels "甲,乙"`、`--no-history`、`--history-dir DIR` |
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
 | `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
-| `selftest.py` | 无参数，跑 26 项回归自测 |
+| `selftest.py` | 无参数，跑 27 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
@@ -97,14 +99,14 @@ zizuo-duoqing/
 │   ├── export-tools.md       # 手机端导出微信记录的 GitHub 工具与产物
 │   └── calibration.md        # 校准样例与指数方向
 ├── scripts/
-│   ├── normalize.py          # 各种导出 → 统一 JSONL（编码/别名/去重/CSV/PageCopy）
+│   ├── normalize.py          # 各种导出（含 XLSX）→ 统一 JSONL（编码/别名/去重）
 │   ├── analyze.py            # 指标、引文核对、复核任务、历史、脱敏入口
 │   ├── render.py             # Markdown 报告 + 交互式诊断书 + 脱敏/分享文案
 │   ├── review_apply.py       # 合并 LLM 复核结果并重算
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
 │   ├── history.py            # 复诊历史查看器（迷你曲线）
-│   └── selftest.py           # 26 项自测
+│   └── selftest.py           # 27 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

@@ -17,8 +17,10 @@ import io
 import json
 import re
 import sys
+import zipfile
 from datetime import datetime
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 # ---------------------------------------------------------------- 时间解析
 
@@ -494,6 +496,96 @@ def parse_csv(text: str) -> list[dict]:
     return msgs
 
 
+def _xml_local(tag: str) -> str:
+    return str(tag).rsplit("}", 1)[-1]
+
+
+def _xlsx_col(ref: str) -> int:
+    m = re.match(r"([A-Za-z]+)", str(ref or ""))
+    if not m:
+        return -1
+    n = 0
+    for ch in m.group(1).upper():
+        n = n * 26 + (ord(ch) - 64)
+    return n - 1
+
+
+def _xlsx_cell(c, shared: list[str]) -> str:
+    t = c.get("t") or ""
+    v = ""
+    for ch in c:
+        if _xml_local(ch.tag) == "v":
+            v = ch.text or ""
+            break
+    if t == "s":
+        try:
+            return shared[int(v)]
+        except (ValueError, IndexError):
+            return v
+    if t == "inlineStr":
+        return "".join(el.text or "" for el in c.iter() if _xml_local(el.tag) == "t")
+    if t == "b":
+        return "TRUE" if v == "1" else "FALSE"
+    return v
+
+
+def parse_xlsx(blob: bytes) -> list[dict]:
+    """读 .xlsx（WeTrace / 常见 Excel 导出）：逐个工作表试，找到能识别的表头就按 CSV 规则解析。"""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        return []
+    with zf:
+        shared: list[str] = []
+        for name in zf.namelist():
+            if not name.endswith("sharedStrings.xml"):
+                continue
+            try:
+                root = ET.fromstring(zf.read(name))
+            except ET.ParseError:
+                break
+            for si in root:
+                if _xml_local(si.tag) != "si":
+                    continue
+                parts = [el.text or "" for el in si.iter() if _xml_local(el.tag) == "t"]
+                shared.append("".join(parts))
+            break
+        sheets = sorted(n for n in zf.namelist()
+                        if n.startswith("xl/worksheets/") and n.endswith(".xml"))
+        for name in sheets:
+            try:
+                root = ET.fromstring(zf.read(name))
+            except ET.ParseError:
+                continue
+            rows: list[list[str]] = []
+            for row_el in root.iter():
+                if _xml_local(row_el.tag) != "row":
+                    continue
+                cells: dict[int, str] = {}
+                nxt = 0
+                for c in row_el:
+                    if _xml_local(c.tag) != "c":
+                        continue
+                    col = _xlsx_col(c.get("r", ""))
+                    if col < 0:
+                        col = nxt
+                    cells[col] = _xlsx_cell(c, shared)
+                    nxt = col + 1
+                if cells:
+                    width = max(cells) + 1
+                    rows.append([cells.get(j, "") for j in range(width)])
+            if not rows:
+                continue
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            for row in rows:
+                writer.writerow(row)
+            msgs = parse_csv(buf.getvalue())
+            if msgs:
+                return msgs
+    return []
+
+
 def looks_like_csv(text: str) -> bool:
     if not text.strip():
         return False
@@ -580,6 +672,11 @@ SUPPORTED_HINT = (
 
 def parse_file(p: Path) -> tuple[list[dict], bool, str]:
     """解析单个文件，返回 (msgs, is_csv, 识别到的格式说明)。"""
+    if p.suffix.lower() == ".xlsx":
+        msgs = parse_xlsx(p.read_bytes())
+        if msgs:
+            return msgs, True, "XLSX"
+        raise ValueError("XLSX 里没找到可识别的聊天记录表头（需含 内容/消息 列和 发送者/方向 列）")
     raw = read_text_auto(p)
     msgs: list[dict] = []
     is_csv = False
@@ -623,9 +720,9 @@ def parse_file(p: Path) -> tuple[list[dict], bool, str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="聊天记录标准化为 JSONL")
-    ap.add_argument("inputs", nargs="+", help="聊天记录文件（txt / json / csv，可多个合并去重）")
+    ap.add_argument("inputs", nargs="+", help="聊天记录文件（txt / json / csv / xlsx，可多个合并去重）")
     ap.add_argument("-o", "--out", default="messages.jsonl", help="输出 JSONL 路径")
-    ap.add_argument("--conversation", help="CSV 含多个会话时，指定要分析的会话名（或名字的一部分）")
+    ap.add_argument("--conversation", help="CSV/XLSX 含多个会话时，指定要分析的会话名（或名字的一部分）")
     ap.add_argument("--alias", action="append", default=[],
                     help="把两个名字并成一个人：旧名=新名，可多次（如 --alias '小明=张伟'）")
     ap.add_argument("--keep-placeholders", action="store_true",
@@ -665,7 +762,7 @@ def main() -> int:
         convs = sorted({m.get("_conv", "") for m in msgs if m.get("_conv")})
         if len(convs) > 1:
             if not args.conversation:
-                print("这个 CSV 包含多个会话：", file=sys.stderr)
+                print("这个表格文件（CSV/XLSX）包含多个会话：", file=sys.stderr)
                 for c in convs[:12]:
                     print(f"  - {c}", file=sys.stderr)
                 print("请加 --conversation <会话名> 指定要分析的那一个，再重试。", file=sys.stderr)
@@ -680,7 +777,7 @@ def main() -> int:
                 return 1
             msgs = [m for m in msgs if m.get("_conv") == chosen[0]]
         elif len(convs) == 1 and args.conversation and args.conversation not in convs[0]:
-            print(f"--conversation 不匹配：CSV 里只有「{convs[0]}」", file=sys.stderr)
+            print(f"--conversation 不匹配：文件里只有「{convs[0]}」", file=sys.stderr)
             return 1
 
     if not args.keep_placeholders:

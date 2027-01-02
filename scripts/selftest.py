@@ -119,6 +119,9 @@ def test_demo(tmp: Path) -> None:
     assert "指数分量" in card and "按月脑补条数" in card
     assert "可分享文案" in report and "可分享文案" in card
     assert "复制文案" in card and 'id="ev-from"' in card and "data-d=" in card
+    assert d["profile"]["name"] == "内心戏导演型"
+    assert d["silences"]["count"] == 1 and d["silences"]["longest"]["breaker"] == "other"
+    assert "自作多情类型" in report and "冷场" in report and "内心戏导演型" in card
 
 
 def test_explicit_signal(tmp: Path) -> None:
@@ -431,6 +434,8 @@ def test_calibration(tmp: Path) -> None:
     assert d["demo"]["relationship"]["participants"] == 1
     assert d["mutual"]["index"]["value"] < d["neutral"]["index"]["value"] <= 20
     assert d["demo"]["index"]["value"] >= 40
+    assert d["mutual"]["profile"]["name"] == "双向候选人"
+    assert d["neutral"]["profile"]["name"] == "旁观者型"
 
 
 def test_quote_time(tmp: Path) -> None:
@@ -667,6 +672,54 @@ def test_claim_types2(tmp: Path) -> None:
         assert c["note"], (claim, c)
 
 
+def _make_xlsx(path: Path, rows: list[list[str]], shared: bool = False) -> None:
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    flat = [str(v) for row in rows for v in row]
+    uniq = list(dict.fromkeys(flat))
+    idx_map = {v: i for i, v in enumerate(uniq)}
+
+    def cell_xml(ref: str, v: str) -> str:
+        if shared:
+            return f'<c r="{ref}" t="s"><v>{idx_map[str(v)]}</v></c>'
+        return f'<c r="{ref}" t="inlineStr"><is><t>{escape(str(v))}</t></is></c>'
+
+    sheet_rows = []
+    for ri, row in enumerate(rows, 1):
+        cells = "".join(cell_xml(f"{chr(65 + ci)}{ri}", v) for ci, v in enumerate(row))
+        sheet_rows.append(f'<row r="{ri}">{cells}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    sheet = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             f'<worksheet {ns}><sheetData>' + "".join(sheet_rows) + "</sheetData></worksheet>")
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("xl/worksheets/sheet1.xml", sheet)
+        if shared:
+            sst = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                   f'<sst {ns}>' + "".join(f"<si><t>{escape(v)}</t></si>" for v in uniq) + "</sst>")
+            z.writestr("xl/sharedStrings.xml", sst)
+
+
+def test_xlsx(tmp: Path) -> None:
+    rows = [
+        ["会话", "发送时间", "发送者", "方向", "消息类型", "内容"],
+        ["林晚", "2024-05-01 20:30:00", "林晚", "对方", "文本", "刚下班"],
+        ["林晚", "2024-05-01 20:31:00", "我", "我", "文本", "辛苦了，早点休息"],
+        ["林晚", "2024-05-01 20:32:00", "系统", "系统", "系统", "撤回了一条消息"],
+        ["林晚", "2024-05-01 20:33:00", "林晚", "对方", "文本", "好，谢谢"],
+    ]
+    for shared in (False, True):
+        p = tmp / ("chat-shared.xlsx" if shared else "chat-inline.xlsx")
+        _make_xlsx(p, rows, shared=shared)
+        out = tmp / (p.stem + ".jsonl")
+        run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+        msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+        assert [(m["speaker"], m["text"]) for m in msgs] == [
+            ("林晚", "刚下班"), ("我", "辛苦了，早点休息"), ("林晚", "好，谢谢"),
+        ], msgs
+        assert msgs[0]["ts"] == "2024-05-01 20:30:00"
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -679,7 +732,7 @@ def main() -> int:
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
                    test_claim_time, test_negated_claim, test_claim_types,
-                   test_whatsapp_telegram, test_claim_types2):
+                   test_whatsapp_telegram, test_claim_types2, test_xlsx):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")
