@@ -643,6 +643,30 @@ def test_whatsapp_telegram(tmp: Path) -> None:
         ("林晚", "你好呀"), ("我", "想你了，真的")], msgs
 
 
+def test_claim_types2(tmp: Path) -> None:
+    """回复慢/暧昧用数据判；忽冷忽热/备胎诚实标注并给数据。"""
+    cases = [
+        ("demo.txt", "林晚", "他回我消息很慢", "成立"),
+        ("mutual.txt", "林晚", "他回我消息很慢", "幻觉（与记录不符）"),
+        ("mutual.txt", "林晚", "我们聊得很暧昧", "成立"),
+        ("demo.txt", "林晚", "我们聊得很暧昧", "部分成立"),
+        ("neutral.txt", "陈默", "我们聊得很暧昧", "幻觉（与记录不符）"),
+        ("demo.txt", "林晚", "他对我忽冷忽热", "无法核实"),
+        ("demo.txt", "林晚", "他把我当备胎", "无法核实"),
+    ]
+    for n, (fname, other, claim, expected) in enumerate(cases):
+        out_jsonl = tmp / f"ct2-{n}.jsonl"
+        run([str(SCRIPTS / "normalize.py"), str(SKILL_DIR / "examples" / fname),
+             "-o", str(out_jsonl)], tmp)
+        out_dir = tmp / f"ct2-{n}"
+        run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", other,
+             "--claim", claim, "--out", str(out_dir), "--no-history"], tmp)
+        d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+        c = d["claims"][0]
+        assert c["verdict"] == expected, (claim, c)
+        assert c["note"], (claim, c)
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -655,7 +679,7 @@ def main() -> int:
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
                    test_claim_time, test_negated_claim, test_claim_types,
-                   test_whatsapp_telegram):
+                   test_whatsapp_telegram, test_claim_types2):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

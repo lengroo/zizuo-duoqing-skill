@@ -107,6 +107,10 @@ CLAIM_QUICK_RE = re.compile(r"秒回|回得?快|回消息.{0,4}快|回复.{0,4}�
 CLAIM_INIT_RE = re.compile(r"主动(?:找|联系|发消息|聊天|来找)|(?:都是|总是|经常|老是)(?:他|她|TA|ta)先(?:找|发|联系)")
 CLAIM_DAILY_RE = re.compile(r"每天(?:都|也)?(?:找|联系|发|聊|跟我|和我)|天天(?:找|联系|聊)")
 CLAIM_EXCLUSIVE_RE = re.compile(r"只对我|对别人不|别人没有|独一无二|只对你")
+CLAIM_SLOW_RE = re.compile(r"回(?:我)?(?:消息|复)?(?:得|的)?(?:很|太|特别|真)?慢|已读不回|不回我|不回复|爱答不理|不理我")
+CLAIM_AMBIG_RE = re.compile(r"暧昧")
+CLAIM_HOTCOLD_RE = re.compile(r"忽冷忽热|时冷时热|一会儿热|一会儿冷|态度.{0,4}变")
+CLAIM_BACKUP_RE = re.compile(r"备胎|鱼塘|养鱼|吊着我|吊我")
 CLAIM_SELF_RE = re.compile(
     r"^\s*我(?:很|真的|好|特别|越来越)?(?:喜欢|爱上|爱|想念|暗恋|心动)"
     r"(?:他|她|TA|ta|对方|上了|了)?\s*[。.!！~～…]*$")
@@ -116,14 +120,14 @@ _CLAIM_QUESTION_FORM_RE = re.compile(r"是不是|会不会|有没有|喜不喜�
 _CLAIM_NEGATED_RE = re.compile(
     r"(?:不|没|没有|从没|从来没|从未|从不|从来不|未曾|并非|不是)"
     r"(?:说过|表达过|对我|对你|那么|太|真的)?\s*"
-    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动)"
+    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动|暧昧)"
 )
 
 
 def claim_negated(claim: str) -> bool:
     s = _CLAIM_QUESTION_FORM_RE.sub("", claim)
     return bool(_CLAIM_NEGATED_RE.search(s)
-                or re.search(r"没意思|不感兴趣|没感觉|不是每天|不是天天", s))
+                or re.search(r"没意思|不感兴趣|没感觉|不是每天|不是天天|不慢|没有已读不回", s))
 QUESTION_RE = re.compile(r"[?？]|(?:吗|呢|么|嘛)\s*[。.!！~～…]*$")
 
 
@@ -505,6 +509,57 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     res.update(verdict="幻觉（与记录不符）", weight=1.0,
                                note=f"记录跨 {span} 天，TA 只在其中 {len(their_days)} 天发过消息，"
                                     "离「每天都找我」差得远。")
+        elif CLAIM_BACKUP_RE.search(claim):
+            res["note"] = ("「备胎」说的是 TA 和其他人的关系，一对一的聊天记录里没有这部分信息，"
+                           "核验不了。能核验的是 TA 对你有多投入——看主动次数、回复速度和明确信号。")
+        elif CLAIM_HOTCOLD_RE.search(claim):
+            if time_ok and their_lat:
+                med = float(median(their_lat))
+                longest = max(their_lat) / 3600
+                res["note"] = (f"「忽冷忽热」是感受，记录判不了冷热。数据摆这里：TA 回复间隔"
+                               f"中位数 {med / 60:.0f} 分钟，最长一次隔了 {longest:.1f} 小时，"
+                               f"主动开新会话 {init_other or 0} 次（你 {init_me or 0} 次）。")
+            else:
+                res["note"] = "「忽冷忽热」是感受，记录判不了冷热；且记录缺少时间戳，连回复间隔都算不了。"
+        elif CLAIM_AMBIG_RE.search(claim):
+            if strong:
+                res.update(verdict="成立", weight=0.0,
+                           note=f"记录里有 {len(strong)} 条明确好感信号——这已经不只是暧昧了，"
+                                "建议直接确认关系。")
+            elif joke_strong or ambig:
+                res.update(verdict="部分成立", weight=0.5,
+                           note=f"有 {len(joke_strong)} 条玩笑式、{len(ambig)} 条朋友式信号，"
+                                "氛围确实沾点暧昧，但没有一条是明确表态，暧昧也可能只是你的读法。")
+            else:
+                res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                           note="记录里找不到暧昧信号：没有明确好感，也没有玩笑式试探，"
+                                "就是普通聊天。")
+        elif CLAIM_SLOW_RE.search(claim):
+            if not time_ok or not their_lat:
+                res["note"] = "记录里没有可用的时间戳，无法计算回复速度和未回复比例。"
+            else:
+                med = float(median(their_lat))
+                # 会话（间隔 >2 小时切分）里以你收尾的比例 ≈ 你说完没人接的频率
+                sessions = ends_with_me = 0
+                for i in range(n):
+                    if not dt[i]:
+                        continue
+                    nxt = dt[i + 1] if i + 1 < n else None
+                    if nxt is None or (nxt - dt[i]).total_seconds() > 2 * 3600:
+                        sessions += 1
+                        if msgs[i]["speaker"] == me:
+                            ends_with_me += 1
+                unans = ends_with_me / sessions if sessions else 0.0
+                detail = (f"TA 回复间隔中位数 {med / 60:.0f} 分钟；"
+                          f"{sessions} 段会话里 {ends_with_me} 段以你收尾（{unans:.0%}）。"
+                          "记录看不到「已读」，只能看回没回。")
+                if med >= 1800 or (unans >= 0.75 and sessions >= 4):
+                    res.update(verdict="成立", weight=0.0, note=detail + "确实回得慢/经常不接话。")
+                elif med >= 300 or (unans >= 0.6 and sessions >= 5):
+                    res.update(verdict="部分成立", weight=0.5, note=detail + "不算秒回，但也谈不上爱答不理。")
+                else:
+                    res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                               note=detail + "TA 回得并不慢，这个印象和记录对不上。")
         elif CLAIM_QUICK_RE.search(claim):
             if not time_ok or not their_lat:
                 res["note"] = "记录里没有可用的时间戳，无法计算回复速度。"
