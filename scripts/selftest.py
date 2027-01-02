@@ -910,6 +910,33 @@ def test_effort_claim(tmp: Path) -> None:
     assert by_claim["他回我不敷衍"]["verdict"] == "幻觉（与记录不符）", by_claim
 
 
+def test_strong_signal_negation(tmp: Path) -> None:
+    """「喜欢你做的菜」「我不想你了」不是表态，不能把主张判成立。"""
+    lines = [
+        "[2024-05-01 12:00] 我: 在吗",
+        "[2024-05-01 13:00] 对方: 在的，刚下班",
+        "[2024-05-01 14:00] 我: 你做的菜真好吃",
+        "[2024-05-01 15:00] 对方: 哈哈，我喜欢你做的菜才对",
+        "[2024-05-01 16:00] 我: 那我呢",
+        "[2024-05-01 17:00] 对方: 我不想你了，别闹",
+        "[2024-05-01 18:00] 我: 好吧",
+        "[2024-05-01 19:00] 对方: 谁喜欢你啊，我朋友喜欢你还差不多",
+    ]
+    src = tmp / "negation.txt"
+    src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_jsonl = tmp / "negation.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "他喜欢我", "--claim", "他不是不喜欢我",
+         "--out", str(tmp / "negation-out"), "--no-history"], tmp)
+    d = json.loads((tmp / "negation-out" / "analysis.json").read_text(encoding="utf-8"))
+    assert not d["their_signals"]["strong"], d["their_signals"]
+    by_claim = {c["claim"]: c for c in d["claims"]}
+    assert by_claim["他喜欢我"]["verdict"] != "成立", by_claim
+    # 双重否定主张按肯定方向核验，结论应与「他喜欢我」一致。
+    assert by_claim["他不是不喜欢我"]["verdict"] == by_claim["他喜欢我"]["verdict"], by_claim
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -924,7 +951,8 @@ def main() -> int:
                    test_claim_time, test_negated_claim, test_claim_types,
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
                    test_detail_stats, test_peak_month_and_share,
-                   test_effort_and_warmth, test_trend_claim, test_effort_claim):
+                   test_effort_and_warmth, test_trend_claim, test_effort_claim,
+                   test_strong_signal_negation):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

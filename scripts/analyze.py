@@ -83,7 +83,8 @@ WEAK_CARE_RE = re.compile(
 )
 
 STRONG_THEIRS_RE = re.compile("|".join([
-    r"(?:真的|很|好|挺|特别|超|超级|一直)?(?:喜欢|爱)(?:着|过)?你(?!们|的)",
+    # 「喜欢你做的菜/穿的衣服/说的那句/家的猫」喜欢的是东西不是人，后接动词/家时不算。
+    r"(?:真的|很|好|挺|特别|超|超级|一直)?(?:喜欢|爱)(?:着|过)?你(?![们的人家做穿说写唱画弹跳])",
     r"做我(?:的)?(?:女|男)?朋友",
     r"当我(?:的)?(?:女|男)?朋友",
     r"(?:我们|咱俩|咱们?)(?:在一起|谈恋爱|交往)",
@@ -93,7 +94,6 @@ STRONG_THEIRS_RE = re.compile("|".join([
     r"非你不可|只喜欢你|最喜欢你",
     r"你是我的(?:唯一|光)|我的(?:男朋友|女朋友|对象)",
 ]))
-NEG_RE = re.compile(r"(?:不|没|没有|从未|从没|不曾)(?:那么|太|真的)?(?:喜欢|爱)(?:过)?你")
 RETRACT_RE = re.compile(r"开玩笑|开个玩笑|逗你|别当真|说着玩|骗你的|闹着玩")
 NEG_RETRACT_RE = re.compile(r"没开玩笑|不是开玩笑|不开玩笑|没骗你|没逗你|认真的|说真的|我是真的")
 BORING_TOGETHER_RE = re.compile(r"工作|上班|学习|上课|值班|合作|打球|吃饭|聊天|住|生活")
@@ -130,16 +130,44 @@ _CLAIM_NEGATED_RE = re.compile(
 
 def claim_negated(claim: str) -> bool:
     s = _CLAIM_QUESTION_FORM_RE.sub("", claim)
+    # 双重否定（「他不是不喜欢我」「没说过不喜欢我」）方向是肯定的，别反着判。
+    if re.search(r"(?:不是|没有|并非|没说过|从没说过|从来没说过)\s*不", s):
+        return False
     return bool(_CLAIM_NEGATED_RE.search(s)
                 or re.search(r"没意思|不感兴趣|没感觉|不是每天|不是天天|不慢|没有已读不回", s))
 QUESTION_RE = re.compile(r"[?？]|(?:吗|呢|么|嘛)\s*[。.!！~～…]*$")
 
 
+# 明确信号逐处过滤：否定（「我不想你了」）、反问（「谁喜欢你啊」）、
+# 后缀翻案（「喜欢你才怪/个头」）、第三人称转述（「我朋友喜欢你」）都不算对方表态。
+# 双重否定（「我不是不想你」）方向是肯定的，保留。
+_STRONG_NEG_PREFIX_RE = re.compile(
+    r"(?:才不|才没|并不|没有|从没|从未|不曾|没|不|谁|哪有|怎么会|凭什么)"
+    r"(?:真的|很|好|挺|特别|超|超级|一直|太|那么)?$"
+)
+_STRONG_DOUBLE_NEG_RE = re.compile(r"(?:不是|没有|并非|没说过)\s*不")
+_STRONG_THIRD_PARTY_RE = re.compile(
+    r"(?:我朋友|朋友|他|她|同事|同学|室友|我哥|我姐|我弟|我妹|别人|人家)$"
+)
+_STRONG_RETRACT_SUFFIX_RE = re.compile(r"^(?:才怪|个头|个鬼|个屁)")
+
+
+def _strong_match_ok(text: str, m: re.Match) -> bool:
+    prefix = text[max(0, m.start() - 10):m.start()]
+    suffix = text[m.end():m.end() + 4]
+    if _STRONG_RETRACT_SUFFIX_RE.search(suffix):
+        return False
+    if _STRONG_THIRD_PARTY_RE.search(prefix):
+        return False
+    if _STRONG_NEG_PREFIX_RE.search(prefix) \
+            and not _STRONG_DOUBLE_NEG_RE.search(prefix):
+        return False
+    return True
+
+
 def their_strong_kind(text: str) -> str | None:
     """对方消息里的情感信号：strong / joke / ambiguous / None。"""
-    if not STRONG_THEIRS_RE.search(text):
-        return None
-    if NEG_RE.search(text):
+    if not any(_strong_match_ok(text, m) for m in STRONG_THEIRS_RE.finditer(text)):
         return None
     if RETRACT_RE.search(text) and not NEG_RETRACT_RE.search(text):
         return "joke"

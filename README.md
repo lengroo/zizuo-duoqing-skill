@@ -84,7 +84,7 @@ python3 scripts/review_apply.py out out/review.json
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
 | `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
-| `selftest.py` | 无参数，跑 32 项回归自测 |
+| `selftest.py` | 无参数，跑 33 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
@@ -113,7 +113,7 @@ zizuo-duoqing/
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
 │   ├── history.py            # 复诊历史查看器（迷你曲线）
-│   └── selftest.py           # 32 项自测
+│   └── selftest.py           # 33 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例
