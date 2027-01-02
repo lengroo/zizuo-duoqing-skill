@@ -165,6 +165,12 @@ def fmt_ts(ts) -> str:
     return (str(ts) if ts else "时间未知")[:16]
 
 
+def eff_len(text) -> int:
+    """有效字数：去掉 [表情] 标签、标点、空白、emoji 后剩下的字母/数字/汉字数。"""
+    t = re.sub(r"\[[^\[\]\s]{1,16}\]", "", str(text))
+    return sum(1 for ch in t if ch.isalnum())
+
+
 def clip(text: str, n: int = 60) -> str:
     t = re.sub(r"\s+", " ", str(text)).strip()
     return t if len(t) <= n else t[: n - 1] + "…"
@@ -1025,6 +1031,144 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         if emoji_re.search(tx):
             tone["emoji_other"] += 1
 
+    # ---- 回复敷衍度：接手对方连发后的第一条消息
+    turns = {"me": 0, "other": 0}
+    short = {"me": 0, "other": 0}
+    long_short = {"me": 0, "other": 0}
+    effort_samples: list[dict] = []
+    effort_sample_keys: set[tuple[int, int]] = set()
+
+    def _add_effort_sample(kind: str, ids_a: list[int], ids_b: list[int]) -> None:
+        key = (ids_a[-1], ids_b[0])
+        if key in effort_sample_keys or len(effort_samples) >= 4:
+            return
+        effort_sample_keys.add(key)
+        effort_samples.append({"from": ref(ids_a[-1]), "to": ref(ids_b[0]), "kind": kind})
+
+    for k in range(len(runs) - 1):
+        sp_a, ids_a = runs[k]
+        sp_b, ids_b = runs[k + 1]
+        if sp_a == sp_b:
+            continue
+        if time_ok:
+            d_a, d_b = dt[ids_a[-1]], dt[ids_b[0]]
+            if not d_a or not d_b:
+                continue
+            if (d_b - d_a).total_seconds() > 2 * 3600:
+                continue  # 隔了 2 小时以上算新会话，不算回应
+        who = "me" if sp_b == me else "other"
+        turns[who] += 1
+        first_txt = msgs[ids_b[0]]["text"]
+        first_eff = eff_len(first_txt)
+        if ("?" not in first_txt and "？" not in first_txt
+                and 0 < first_eff <= 2):
+            short[who] += 1
+            if who == "other":
+                _add_effort_sample("short", ids_a, ids_b)
+        a_eff = sum(eff_len(msgs[i]["text"]) for i in ids_a)
+        b_eff = sum(eff_len(msgs[i]["text"]) for i in ids_b)
+        b_has_q = any(("?" in msgs[i]["text"] or "？" in msgs[i]["text"]) for i in ids_b)
+        if a_eff >= 15 and 0 < b_eff <= 5 and not b_has_q:
+            long_short[who] += 1
+            if who == "other":
+                _add_effort_sample("long_short", ids_a, ids_b)
+    effort = {
+        "turns": turns,
+        "short": short,
+        "short_rate": {
+            w: (round(short[w] / turns[w], 3) if turns[w] else None)
+            for w in ("me", "other")
+        },
+        "long_short": long_short,
+        "samples": effort_samples,
+    }
+
+    # ---- 温度走向：按消息条数对半分前后两段，看 TA 那一侧的投入变化
+    warmth = None
+    if time_ok and n >= 12:
+        mid = n // 2
+        lat_idx: dict[int, float] = {}
+        for i in range(1, n):
+            if msgs[i]["speaker"] != msgs[i - 1]["speaker"] and dt[i] and dt[i - 1]:
+                gap = (dt[i] - dt[i - 1]).total_seconds()
+                if 0 <= gap <= 86400:
+                    lat_idx[i] = gap
+
+        def _seg(lo: int, hi: int) -> dict:
+            sm = [i for i in range(lo, hi) if msgs[i]["speaker"] == me]
+            so = [i for i in range(lo, hi) if msgs[i]["speaker"] == other]
+            inits = [(i, s) for i, s in session_starts if lo <= i < hi]
+            ini_me = sum(1 for _, s in inits if s == me)
+            ini_o = sum(1 for _, s in inits if s == other)
+            lats = [lat_idx[i] for i in range(lo, hi)
+                    if i in lat_idx and msgs[i]["speaker"] == other]
+            dts = [dt[i] for i in range(lo, hi) if dt[i]]
+            return {
+                "from": min(dts).strftime("%Y-%m-%d") if dts else None,
+                "to": max(dts).strftime("%Y-%m-%d") if dts else None,
+                "n": hi - lo, "me": len(sm), "other": len(so),
+                "other_share": round(len(so) / max(1, hi - lo), 3),
+                "init_me": ini_me, "init_other": ini_o,
+                "init_other_share": (round(ini_o / (ini_me + ini_o), 3)
+                                     if (ini_me + ini_o) else None),
+                "other_median_s": float(median(lats)) if lats else None,
+                "other_avg_chars": (round(sum(len(msgs[i]["text"]) for i in so) / len(so), 1)
+                                    if so else None),
+                "me_avg_chars": (round(sum(len(msgs[i]["text"]) for i in sm) / len(sm), 1)
+                                 if sm else None),
+            }
+
+        a, b = _seg(0, mid), _seg(mid, n)
+        if min(a["me"], a["other"], b["me"], b["other"]) >= 2:
+            warm = cold = 0
+            reasons: list[str] = []
+            if a["init_other_share"] is not None and b["init_other_share"] is not None:
+                delta = round((b["init_other_share"] - a["init_other_share"]) * 100)
+                pair = (f"{a['init_other_share'] * 100:.0f}%→"
+                        f"{b['init_other_share'] * 100:.0f}%")
+                if delta >= 15:
+                    warm += 1
+                    reasons.append(f"TA 主动开聊占比上升 {delta:+d} 个百分点（{pair}）")
+                elif delta <= -15:
+                    cold += 1
+                    reasons.append(f"TA 主动开聊占比下降 {delta:+d} 个百分点（{pair}）")
+            la, lb = a["other_median_s"], b["other_median_s"]
+            if la is not None and lb is not None and la > 0 and abs(lb - la) >= 60:
+                ratio = lb / la
+                if ratio <= 0.67:
+                    warm += 1
+                    reasons.append(f"TA 回复变快：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
+                elif ratio >= 1.5:
+                    cold += 1
+                    reasons.append(f"TA 回复变慢：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
+            ca, cb = a["other_avg_chars"], b["other_avg_chars"]
+            if ca and cb and ca >= 2:
+                if cb >= ca * 1.2:
+                    warm += 1
+                    reasons.append(f"TA 每条字数变多：{ca}→{cb} 字")
+                elif cb <= ca * 0.8:
+                    cold += 1
+                    reasons.append(f"TA 每条字数变少：{ca}→{cb} 字")
+            da = (b["other_share"] - a["other_share"]) * 100
+            if da >= 10:
+                warm += 1
+                reasons.append(f"TA 的消息占比上升 {da:+.0f} 个百分点")
+            elif da <= -10:
+                cold += 1
+                reasons.append(f"TA 的消息占比下降 {da:+.0f} 个百分点")
+            if warm == 0 and cold == 0:
+                verdict = "基本平稳"
+            elif warm > cold:
+                verdict = "升温"
+            elif cold > warm:
+                verdict = "降温"
+            else:
+                verdict = "冷热参半"
+            warmth = {
+                "verdict": verdict, "warm": warm, "cold": cold,
+                "reasons": reasons, "first": a, "second": b,
+            }
+
     # ---- 置信度
     if n < 50 or m_count < 15 or o_count < 15 or (span_days is not None and span_days < 3):
         confidence = {
@@ -1138,6 +1282,8 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "rhythm": rhythm,
         "tone": tone,
         "bookends": bookends,
+        "effort": effort,
+        "warmth": warmth,
         "quote_checks": quote_checks,
         "counter_evidence": counter_evidence,
         "counts": counts,

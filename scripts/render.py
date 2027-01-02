@@ -322,6 +322,44 @@ def render_report(d: dict) -> str:
         l_who = "你" if bo["last"] == "me" else "对方"
         L.append(f"- 这段记录由{f_who}先开口，最后一条是{l_who}发的。")
 
+    ef = d.get("effort") or {}
+    eft = ef.get("turns") or {}
+    if eft.get("me") or eft.get("other"):
+        efs = ef.get("short") or {}
+        efl = ef.get("long_short") or {}
+
+        def _er(w):
+            t_ = eft.get(w, 0)
+            return f"{efs.get(w, 0) / t_ * 100:.0f}%" if t_ else "—"
+
+        L.append(f"- 回复敷衍度（短回＝有文字、有效字数 ≤2 且不是提问）："
+                 f"TA 回你 {eft.get('other', 0)} 轮，短回 {efs.get('other', 0)} 轮（{_er('other')}）｜"
+                 f"你回 TA {eft.get('me', 0)} 轮，短回 {efs.get('me', 0)} 轮（{_er('me')}）；"
+                 f"你发长段（≥15 字）后 TA 只回 ≤5 字：{efl.get('other', 0)} 次"
+                 f"（TA 发长段后你短回 {efl.get('me', 0)} 次）")
+        for sp_ in (ef.get("samples") or [])[:2]:
+            tag = "短回" if sp_.get("kind") == "short" else "长段短回"
+            L.append(f"  - {tag}：{_qref(sp_['from'], me, 36)} → {_qref(sp_['to'], me, 24)}")
+
+    wm = d.get("warmth") or {}
+    if wm.get("verdict"):
+        wa, wb = wm["first"], wm["second"]
+        L.append(f"- 温度走向（按消息条数对半分前后两段）：**{wm['verdict']}**"
+                 f"（前段 {wa.get('from')}~{wa.get('to')} → 后段 {wb.get('from')}~{wb.get('to')}）")
+        for label, seg in (("前段", wa), ("后段", wb)):
+            parts = [f"消息 你 {seg.get('me', 0)} / TA {seg.get('other', 0)}"]
+            tot_init = seg.get("init_me", 0) + seg.get("init_other", 0)
+            if tot_init:
+                parts.append(f"TA 主动开聊 {seg.get('init_other', 0)}/{tot_init}"
+                             f"（{seg.get('init_other_share', 0) * 100:.0f}%）")
+            if seg.get("other_median_s") is not None:
+                parts.append(f"TA 回复中位数 {_gap(seg['other_median_s'])}")
+            if seg.get("other_avg_chars") is not None:
+                parts.append(f"TA 平均 {seg['other_avg_chars']} 字/条")
+            L.append(f"  - {label}：{'，'.join(parts)}")
+        if wm.get("reasons"):
+            L.append("  - 信号：" + "；".join(wm["reasons"]))
+
     anc = d.get("anchors") or {}
     if anc.get("first_date") or anc.get("heart_date"):
         heart_txt = anc.get("heart_date") or "未找到"
@@ -494,6 +532,9 @@ def share_text(d: dict) -> str:
     prof = d.get("profile") or {}
     if prof.get("name"):
         lines.append("自作多情类型：" + prof["name"])
+    wm = d.get("warmth") or {}
+    if wm.get("verdict"):
+        lines.append("温度走向：" + wm["verdict"])
     lines.append(f"把礼貌当关心 {c['misread']} 次｜把玩笑当暗示 {c['joke_taken']} 次｜"
                  f"把普通聊天当双向奔赴 {c['mutual']} 条")
     claims = "；".join(f"「{cl['claim']}」→{cl['verdict']}" for cl in d.get("claims", []))
@@ -649,6 +690,13 @@ def build_card(d: dict) -> str:
         f'<div class="profile"><b>{_esc(prof["name"])}</b> — {_esc(prof.get("line", ""))}</div>'
         if prof.get("name") else ""
     )
+    wm = d.get("warmth") or {}
+    warmth_chip = (f'<span class="chip">温度走向 {_esc(wm["verdict"])}</span>'
+                   if wm.get("verdict") else "")
+    ef = d.get("effort") or {}
+    so_rate = (ef.get("short_rate") or {}).get("other")
+    effort_chip = (f'<span class="chip">TA 短回 {so_rate * 100:.0f}%</span>'
+                   if so_rate is not None and (ef.get("turns") or {}).get("other") else "")
     pct = max(0, min(100, float(idx["value"])))
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -741,6 +789,7 @@ def build_card(d: dict) -> str:
     <span class="chip">玩笑当暗示 {c['joke_taken']}</span>
     <span class="chip">脑补双向奔赴 {c['mutual']}</span>
     <span class="chip">脑补内心戏 {c['overread']}</span>
+    {effort_chip}{warmth_chip}
   </div>
   <section><h2>指数分量</h2><div class="bars">{comp_html}</div></section>
   {trend_html}

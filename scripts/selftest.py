@@ -736,6 +736,58 @@ def test_peak_month_and_share(tmp: Path) -> None:
     assert "自作多情指数" in share_txt and "一句话" in share_txt
 
 
+def test_effort_and_warmth(tmp: Path) -> None:
+    text = (
+        "[2024-05-01 09:00] 对方: 早上好呀，今天天气真好，你昨晚睡得好吗\n"
+        "[2024-05-01 09:01] 我: 挺好的\n"
+        "[2024-05-01 09:02] 对方: 那就好，我今天下班早，要不要一起吃个饭再回家\n"
+        "[2024-05-01 09:03] 我: 可以呀\n"
+        "[2024-05-02 09:00] 对方: 昨天和你聊天很开心，下次我们去那家新开的店试试\n"
+        "[2024-05-02 09:01] 我: 好\n"
+        "[2024-05-02 09:05] 对方: 你周末一般喜欢做什么，运动还是看电影呀\n"
+        "[2024-05-02 09:06] 我: 看电影\n"
+        "[2024-05-10 09:00] 我: 早安！今天工作好多，昨晚我又想起我们上次聊天说的话了，你觉得我们算什么呢\n"
+        "[2024-05-10 10:30] 对方: 嗯\n"
+        "[2024-05-10 10:31] 我: 你是不是最近很忙呀？我感觉你回消息没有以前那么快了，是不是我哪里做得不好\n"
+        "[2024-05-10 12:20] 对方: 哦\n"
+        "[2024-05-11 09:00] 我: 早呀，周末有空吗，我想约你出来吃个饭，顺便聊聊最近的事情\n"
+        "[2024-05-11 10:30] 对方: 再说吧\n"
+        "[2024-05-12 09:00] 我: 在吗？我这两天一直在想我们的事情，你是不是对我有什么意见\n"
+        "[2024-05-12 10:20] 对方: 还好\n"
+    )
+    p = tmp / "effort.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "effort.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "effort-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+
+    ef = d["effort"]
+    assert ef["turns"]["other"] == 6, ef
+    assert ef["short"]["other"] == 3, ef
+    assert ef["short_rate"]["other"] == 0.5, ef
+    assert ef["long_short"]["other"] >= 1, ef
+    assert ef["samples"] and ef["samples"][0]["kind"] in ("short", "long_short")
+    assert len({(s["from"]["idx"], s["to"]["idx"]) for s in ef["samples"]}) == len(ef["samples"])
+
+    wm = d["warmth"]
+    assert wm["verdict"] == "降温", wm
+    assert wm["cold"] >= 3 and wm["warm"] == 0, wm
+    assert wm["first"]["init_other"] == 2 and wm["second"]["init_me"] == 3, wm
+    assert wm["first"]["other_avg_chars"] > wm["second"]["other_avg_chars"], wm
+
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "回复敷衍度" in report
+    assert "温度走向" in report and "降温" in report and "信号：" in report
+    assert "TA 回你 6 轮，短回 3 轮（50%）" in report
+    card = (out_dir / "card.html").read_text(encoding="utf-8")
+    assert "温度走向 降温" in card and "TA 短回 50%" in card
+    share_txt = (out_dir / "share.txt").read_text(encoding="utf-8")
+    assert "温度走向：降温" in share_txt
+
+
 def _make_xlsx(path: Path, rows: list[list[str]], shared: bool = False) -> None:
     import zipfile
     from xml.sax.saxutils import escape
@@ -808,7 +860,8 @@ def main() -> int:
                    test_redact_and_filter_card, test_custom_redact_labels,
                    test_claim_time, test_negated_claim, test_claim_types,
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
-                   test_detail_stats, test_peak_month_and_share):
+                   test_detail_stats, test_peak_month_and_share,
+                   test_effort_and_warmth):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")
