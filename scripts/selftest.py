@@ -883,6 +883,33 @@ def test_trend_claim(tmp: Path) -> None:
     assert by_claim["他没有变冷淡"]["verdict"] == "幻觉（与记录不符）", by_claim
 
 
+def test_effort_claim(tmp: Path) -> None:
+    """「他回我很敷衍」按短回比例/长段短回判。"""
+    out_jsonl = tmp / "effort-demo.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--claim", "他回我很敷衍", "--out", str(tmp / "effort-demo"),
+         "--no-history"], tmp)
+    d = json.loads((tmp / "effort-demo" / "analysis.json").read_text(encoding="utf-8"))
+    assert d["claims"][0]["verdict"] == "部分成立", d["claims"][0]
+
+    lines = []
+    for day in range(1, 9):
+        lines.append(f"[2024-05-0{day} 20:00] 我: 今天跟你说一件特别有意思的事情你听我说")
+        lines.append(f"[2024-05-0{day} 20:05] 对方: 嗯")
+    src = tmp / "perfunctory.txt"
+    src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_jsonl = tmp / "perfunctory.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "他回我很敷衍", "--claim", "他回我不敷衍",
+         "--out", str(tmp / "perfunctory-out"), "--no-history"], tmp)
+    d = json.loads((tmp / "perfunctory-out" / "analysis.json").read_text(encoding="utf-8"))
+    by_claim = {c["claim"]: c for c in d["claims"]}
+    assert by_claim["他回我很敷衍"]["verdict"] == "成立", by_claim
+    assert by_claim["他回我不敷衍"]["verdict"] == "幻觉（与记录不符）", by_claim
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -897,7 +924,7 @@ def main() -> int:
                    test_claim_time, test_negated_claim, test_claim_types,
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
                    test_detail_stats, test_peak_month_and_share,
-                   test_effort_and_warmth, test_trend_claim):
+                   test_effort_and_warmth, test_trend_claim, test_effort_claim):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

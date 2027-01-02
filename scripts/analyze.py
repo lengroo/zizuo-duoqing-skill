@@ -111,6 +111,7 @@ CLAIM_SLOW_RE = re.compile(r"回(?:我)?(?:消息|复)?(?:得|的)?(?:很|太|�
 CLAIM_AMBIG_RE = re.compile(r"暧昧")
 CLAIM_HOTCOLD_RE = re.compile(r"忽冷忽热|时冷时热|一会儿热|一会儿冷|态度.{0,4}变")
 CLAIM_BACKUP_RE = re.compile(r"备胎|鱼塘|养鱼|吊着我|吊我")
+CLAIM_EFFORT_RE = re.compile(r"敷衍|嗯哦好|只回.{0,4}(?:嗯|哦|好)|回.{0,4}一个字|惜字如金")
 CLAIM_TREND_RE = re.compile(
     r"越来越冷淡|越来越冷|变冷淡|冷淡了|最近.{0,6}(?:冷淡|不理|敷衍|冷了)"
     r"|以前.{0,8}现在.{0,6}冷|热情.{0,6}冷|态度.{0,4}冷")
@@ -123,7 +124,7 @@ _CLAIM_QUESTION_FORM_RE = re.compile(r"是不是|会不会|有没有|喜不喜�
 _CLAIM_NEGATED_RE = re.compile(
     r"(?:不|没|没有|从没|从来没|从未|从不|从来不|未曾|并非|不是)"
     r"(?:说过|表达过|对我|对你|那么|太|真的)?\s*"
-    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动|暧昧|变冷淡|冷淡)"
+    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动|暧昧|变冷淡|冷淡|敷衍)"
 )
 
 
@@ -557,6 +558,58 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                 "reasons": reasons, "first": a, "second": b,
             }
 
+    # ---- 回复敷衍度：接手对方连发后的第一条消息
+    turns = {"me": 0, "other": 0}
+    short = {"me": 0, "other": 0}
+    long_short = {"me": 0, "other": 0}
+    effort_samples: list[dict] = []
+    effort_sample_keys: set[tuple[int, int]] = set()
+
+    def _add_effort_sample(kind: str, ids_a: list[int], ids_b: list[int]) -> None:
+        key = (ids_a[-1], ids_b[0])
+        if key in effort_sample_keys or len(effort_samples) >= 4:
+            return
+        effort_sample_keys.add(key)
+        effort_samples.append({"from": ref_of(msgs, ids_a[-1]), "to": ref_of(msgs, ids_b[0]), "kind": kind})
+
+    for k in range(len(runs) - 1):
+        sp_a, ids_a = runs[k]
+        sp_b, ids_b = runs[k + 1]
+        if sp_a == sp_b:
+            continue
+        if time_ok:
+            d_a, d_b = dt[ids_a[-1]], dt[ids_b[0]]
+            if not d_a or not d_b:
+                continue
+            if (d_b - d_a).total_seconds() > 2 * 3600:
+                continue  # 隔了 2 小时以上算新会话，不算回应
+        who = "me" if sp_b == me else "other"
+        turns[who] += 1
+        first_txt = msgs[ids_b[0]]["text"]
+        first_eff = eff_len(first_txt)
+        if ("?" not in first_txt and "？" not in first_txt
+                and 0 < first_eff <= 2):
+            short[who] += 1
+            if who == "other":
+                _add_effort_sample("short", ids_a, ids_b)
+        a_eff = sum(eff_len(msgs[i]["text"]) for i in ids_a)
+        b_eff = sum(eff_len(msgs[i]["text"]) for i in ids_b)
+        b_has_q = any(("?" in msgs[i]["text"] or "？" in msgs[i]["text"]) for i in ids_b)
+        if a_eff >= 15 and 0 < b_eff <= 5 and not b_has_q:
+            long_short[who] += 1
+            if who == "other":
+                _add_effort_sample("long_short", ids_a, ids_b)
+    effort = {
+        "turns": turns,
+        "short": short,
+        "short_rate": {
+            w: (round(short[w] / turns[w], 3) if turns[w] else None)
+            for w in ("me", "other")
+        },
+        "long_short": long_short,
+        "samples": effort_samples,
+    }
+
     # ---- 主张核验（幻觉检测）
     claim_results: list[dict] = []
     for claim in claims:
@@ -604,6 +657,26 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     res.update(verdict="幻觉（与记录不符）", weight=1.0,
                                note=f"记录跨 {span} 天，TA 只在其中 {len(their_days)} 天发过消息，"
                                     "离「每天都找我」差得远。")
+        elif CLAIM_EFFORT_RE.search(claim):
+            turns_o = effort["turns"]["other"]
+            rate = effort["short_rate"]["other"] or 0.0
+            ls = effort["long_short"]["other"]
+            if turns_o < 5:
+                res["note"] = (f"TA 的回应轮次只有 {turns_o} 次，样本太小，"
+                               "「敷衍」这类主张核验不了。")
+            else:
+                detail = (f"TA 回应 {turns_o} 轮，短回（≤2 字）占 {rate * 100:.0f}%"
+                          f"（{effort['short']['other']} 次），"
+                          f"你发长段后 TA 短回 {ls} 次；"
+                          f"对比你自己的短回占比 {(effort['short_rate']['me'] or 0.0) * 100:.0f}%。")
+                if rate >= 0.4 or ls >= 3:
+                    res.update(verdict="成立", weight=0.0, note=detail)
+                elif rate >= 0.2 or ls >= 1:
+                    res.update(verdict="部分成立", weight=0.5,
+                               note=detail + "有敷衍的成分，但不是常态。")
+                else:
+                    res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                               note=detail + "这个短回比例谈不上敷衍。")
         elif CLAIM_TREND_RE.search(claim):
             if not warmth:
                 res["note"] = ("记录太少或没有时间戳，算不出温度走向，"
@@ -1136,58 +1209,6 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
             tone["laugh_other"] += 1
         if emoji_re.search(tx):
             tone["emoji_other"] += 1
-
-    # ---- 回复敷衍度：接手对方连发后的第一条消息
-    turns = {"me": 0, "other": 0}
-    short = {"me": 0, "other": 0}
-    long_short = {"me": 0, "other": 0}
-    effort_samples: list[dict] = []
-    effort_sample_keys: set[tuple[int, int]] = set()
-
-    def _add_effort_sample(kind: str, ids_a: list[int], ids_b: list[int]) -> None:
-        key = (ids_a[-1], ids_b[0])
-        if key in effort_sample_keys or len(effort_samples) >= 4:
-            return
-        effort_sample_keys.add(key)
-        effort_samples.append({"from": ref(ids_a[-1]), "to": ref(ids_b[0]), "kind": kind})
-
-    for k in range(len(runs) - 1):
-        sp_a, ids_a = runs[k]
-        sp_b, ids_b = runs[k + 1]
-        if sp_a == sp_b:
-            continue
-        if time_ok:
-            d_a, d_b = dt[ids_a[-1]], dt[ids_b[0]]
-            if not d_a or not d_b:
-                continue
-            if (d_b - d_a).total_seconds() > 2 * 3600:
-                continue  # 隔了 2 小时以上算新会话，不算回应
-        who = "me" if sp_b == me else "other"
-        turns[who] += 1
-        first_txt = msgs[ids_b[0]]["text"]
-        first_eff = eff_len(first_txt)
-        if ("?" not in first_txt and "？" not in first_txt
-                and 0 < first_eff <= 2):
-            short[who] += 1
-            if who == "other":
-                _add_effort_sample("short", ids_a, ids_b)
-        a_eff = sum(eff_len(msgs[i]["text"]) for i in ids_a)
-        b_eff = sum(eff_len(msgs[i]["text"]) for i in ids_b)
-        b_has_q = any(("?" in msgs[i]["text"] or "？" in msgs[i]["text"]) for i in ids_b)
-        if a_eff >= 15 and 0 < b_eff <= 5 and not b_has_q:
-            long_short[who] += 1
-            if who == "other":
-                _add_effort_sample("long_short", ids_a, ids_b)
-    effort = {
-        "turns": turns,
-        "short": short,
-        "short_rate": {
-            w: (round(short[w] / turns[w], 3) if turns[w] else None)
-            for w in ("me", "other")
-        },
-        "long_short": long_short,
-        "samples": effort_samples,
-    }
 
     # ---- 置信度
     if n < 50 or m_count < 15 or o_count < 15 or (span_days is not None and span_days < 3):
