@@ -290,6 +290,26 @@ def render_report(d: dict) -> str:
     elif meta["time_ok"]:
         L.append("- 冷场（相邻消息间隔 ≥1 天）：没有（聊得挺连续）")
 
+    stk = d.get("streak") or {}
+    if meta["time_ok"] and stk.get("chat_days"):
+        L.append(f"- 聊天天数：{stk['chat_days']} 天；最长连续聊天 {stk['longest']} 天，"
+                 f"最后连续 {stk['current']} 天")
+        op = d.get("daily_openers") or {}
+        L.append(f"- 每天第一条消息：你 {op.get('me', 0)} 次｜对方 {op.get('other', 0)} 次")
+        rh = d.get("rhythm") or {}
+        L.append(f"- 深夜消息（23:00–05:00）：你 {rh.get('late_me', 0)} 条｜"
+                 f"对方 {rh.get('late_other', 0)} 条"
+                 + (f"；最活跃时段 {rh['peak_hour']} 点" if rh.get("peak_hour") is not None else ""))
+    tn = d.get("tone") or {}
+    if tn:
+        L.append(f"- 带「哈哈/嘿嘿」的消息：你 {tn.get('laugh_me', 0)} 条｜对方 {tn.get('laugh_other', 0)} 条；"
+                 f"带表情的消息：你 {tn.get('emoji_me', 0)} 条｜对方 {tn.get('emoji_other', 0)} 条")
+    bo = d.get("bookends") or {}
+    if bo.get("first"):
+        f_who = "你" if bo["first"] == "me" else "对方"
+        l_who = "你" if bo["last"] == "me" else "对方"
+        L.append(f"- 这段记录由{f_who}先开口，最后一条是{l_who}发的。")
+
     anc = d.get("anchors") or {}
     if anc.get("first_date") or anc.get("heart_date"):
         heart_txt = anc.get("heart_date") or "未找到"

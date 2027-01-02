@@ -963,6 +963,57 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                 "sample": sorted(gaps, key=lambda g: -g["days"])[:5],
             }
 
+    # ---- 相处细节：连续聊天、每天先说、深夜、笑与表情、首尾
+    streak = {"chat_days": 0, "longest": 0, "current": 0}
+    daily_openers = {"me": 0, "other": 0}
+    rhythm = {"late_me": 0, "late_other": 0, "peak_hour": None}
+    tone = {"laugh_me": 0, "laugh_other": 0, "emoji_me": 0, "emoji_other": 0}
+    bookends = {"first": None, "last": None}
+    if msgs:
+        bookends["first"] = "me" if msgs[0]["speaker"] == me else "other"
+        bookends["last"] = "me" if msgs[-1]["speaker"] == me else "other"
+    if time_ok:
+        day_list = sorted({d.date() for d in dt if d})
+        streak["chat_days"] = len(day_list)
+        longest = cur = 1 if day_list else 0
+        for a, b in zip(day_list, day_list[1:]):
+            if (b - a).days == 1:
+                cur += 1
+                longest = max(longest, cur)
+            else:
+                cur = 1
+        streak["longest"] = longest if day_list else 0
+        streak["current"] = cur if day_list else 0
+        seen_days = set()
+        hours_count: dict[int, int] = {}
+        for i in range(n):
+            if dt[i] is None:
+                continue
+            day = dt[i].date()
+            if day not in seen_days:
+                seen_days.add(day)
+                daily_openers["me" if msgs[i]["speaker"] == me else "other"] += 1
+            hour = dt[i].hour
+            hours_count[hour] = hours_count.get(hour, 0) + 1
+            if hour >= 23 or hour < 5:
+                rhythm["late_me" if msgs[i]["speaker"] == me else "late_other"] += 1
+        if hours_count:
+            rhythm["peak_hour"] = max(hours_count, key=hours_count.get)
+    laugh_re = re.compile(r"哈哈|hhh|嘿嘿|笑死", re.IGNORECASE)
+    emoji_re = re.compile(r"\[[^\[\]\s]{1,8}\]|[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+    for i in mine:
+        tx = msgs[i]["text"]
+        if laugh_re.search(tx):
+            tone["laugh_me"] += 1
+        if emoji_re.search(tx):
+            tone["emoji_me"] += 1
+    for i in theirs:
+        tx = msgs[i]["text"]
+        if laugh_re.search(tx):
+            tone["laugh_other"] += 1
+        if emoji_re.search(tx):
+            tone["emoji_other"] += 1
+
     # ---- 置信度
     if n < 50 or m_count < 15 or o_count < 15 or (span_days is not None and span_days < 3):
         confidence = {
@@ -1070,6 +1121,11 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "anchors": anchors,
         "trend": trend,
         "silences": silences,
+        "streak": streak,
+        "daily_openers": daily_openers,
+        "rhythm": rhythm,
+        "tone": tone,
+        "bookends": bookends,
         "quote_checks": quote_checks,
         "counter_evidence": counter_evidence,
         "counts": counts,

@@ -122,6 +122,12 @@ def test_demo(tmp: Path) -> None:
     assert d["profile"]["name"] == "内心戏导演型"
     assert d["silences"]["count"] == 1 and d["silences"]["longest"]["breaker"] == "other"
     assert "自作多情类型" in report and "冷场" in report and "内心戏导演型" in card
+    assert d["streak"] == {"chat_days": 6, "longest": 6, "current": 6}
+    assert d["daily_openers"] == {"me": 3, "other": 3}
+    assert d["rhythm"]["peak_hour"] == 9
+    assert d["tone"]["laugh_other"] >= 1
+    assert d["bookends"] == {"first": "me", "last": "me"}
+    assert "最长连续聊天" in report and "每天第一条消息" in report and "这段记录由" in report
 
 
 def test_explicit_signal(tmp: Path) -> None:
@@ -672,6 +678,33 @@ def test_claim_types2(tmp: Path) -> None:
         assert c["note"], (claim, c)
 
 
+def test_detail_stats(tmp: Path) -> None:
+    text = (
+        "[2024-05-01 23:30] 我: 晚安[月亮]\n"
+        "[2024-05-02 00:10] 对方: 哈哈晚安\n"
+        "[2024-05-02 09:00] 我: 早\n"
+        "[2024-05-03 09:00] 对方: 早呀\n"
+        "[2024-05-03 23:50] 我: 睡了吗\n"
+        "[2024-05-04 08:00] 对方: 刚醒\n"
+    )
+    p = tmp / "detail.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "detail.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "detail-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert d["streak"] == {"chat_days": 4, "longest": 4, "current": 4}
+    assert d["daily_openers"] == {"me": 1, "other": 3}
+    assert d["rhythm"]["late_me"] == 2 and d["rhythm"]["late_other"] == 1
+    assert d["rhythm"]["peak_hour"] == 23
+    assert d["tone"]["laugh_other"] == 1 and d["tone"]["emoji_me"] == 1
+    assert d["bookends"] == {"first": "me", "last": "other"}
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "深夜消息" in report and "带表情的消息" in report and "最后一条是对方发的" in report
+
+
 def _make_xlsx(path: Path, rows: list[list[str]], shared: bool = False) -> None:
     import zipfile
     from xml.sax.saxutils import escape
@@ -743,7 +776,8 @@ def main() -> int:
                    test_quote_time, test_quote_me_and_bidirectional,
                    test_redact_and_filter_card, test_custom_redact_labels,
                    test_claim_time, test_negated_claim, test_claim_types,
-                   test_whatsapp_telegram, test_claim_types2, test_xlsx):
+                   test_whatsapp_telegram, test_claim_types2, test_xlsx,
+                   test_detail_stats):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")
