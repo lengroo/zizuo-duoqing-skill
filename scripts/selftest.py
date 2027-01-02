@@ -847,6 +847,42 @@ def test_xlsx(tmp: Path) -> None:
     assert msgs[1]["ts"] == "2024-05-01 20:31:00", msgs
 
 
+def test_trend_claim(tmp: Path) -> None:
+    """「他越来越冷淡了」按温度走向判。"""
+    out_jsonl = tmp / "trend-demo.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(DEMO), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "林晚",
+         "--claim", "他越来越冷淡了", "--out", str(tmp / "trend-demo"),
+         "--no-history"], tmp)
+    d = json.loads((tmp / "trend-demo" / "analysis.json").read_text(encoding="utf-8"))
+    assert d["warmth"]["verdict"] == "升温", d["warmth"]
+    assert d["claims"][0]["verdict"] == "幻觉（与记录不符）", d["claims"][0]
+
+    lines = []
+    for day in range(1, 5):  # 前半：TA 主动、长句、秒回
+        lines.append(f"[2024-05-0{day} 20:00] 对方: 今天过得怎么样呀，跟我讲讲你今天都做了什么")
+        lines.append(f"[2024-05-0{day} 20:01] 我: 还不错")
+        lines.append(f"[2024-05-0{day} 20:02] 对方: 那就好，我今天也想了你好几次呢，真的")
+        lines.append(f"[2024-05-0{day} 20:03] 我: 哈哈")
+    for day in range(5, 9):  # 后半：我主动，TA 隔很久短回
+        lines.append(f"[2024-05-0{day} 20:00] 我: 在吗，今天怎么样")
+        lines.append(f"[2024-05-0{day} 23:30] 对方: 嗯")
+        lines.append(f"[2024-05-0{day} 23:31] 我: 吃饭了吗")
+        lines.append(f"[2024-05-0{day} 23:59] 对方: 哦")
+    src = tmp / "cooling.txt"
+    src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_jsonl = tmp / "cooling.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(src), "-o", str(out_jsonl)], tmp)
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--claim", "他越来越冷淡了", "--claim", "他没有变冷淡",
+         "--out", str(tmp / "cooling-out"), "--no-history"], tmp)
+    d = json.loads((tmp / "cooling-out" / "analysis.json").read_text(encoding="utf-8"))
+    assert d["warmth"]["verdict"] == "降温", d["warmth"]
+    by_claim = {c["claim"]: c for c in d["claims"]}
+    assert by_claim["他越来越冷淡了"]["verdict"] == "成立", by_claim
+    assert by_claim["他没有变冷淡"]["verdict"] == "幻觉（与记录不符）", by_claim
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="zizuo-selftest-") as td:
         tmp = Path(td)
@@ -861,7 +897,7 @@ def main() -> int:
                    test_claim_time, test_negated_claim, test_claim_types,
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
                    test_detail_stats, test_peak_month_and_share,
-                   test_effort_and_warmth):
+                   test_effort_and_warmth, test_trend_claim):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

@@ -111,6 +111,9 @@ CLAIM_SLOW_RE = re.compile(r"回(?:我)?(?:消息|复)?(?:得|的)?(?:很|太|�
 CLAIM_AMBIG_RE = re.compile(r"暧昧")
 CLAIM_HOTCOLD_RE = re.compile(r"忽冷忽热|时冷时热|一会儿热|一会儿冷|态度.{0,4}变")
 CLAIM_BACKUP_RE = re.compile(r"备胎|鱼塘|养鱼|吊着我|吊我")
+CLAIM_TREND_RE = re.compile(
+    r"越来越冷淡|越来越冷|变冷淡|冷淡了|最近.{0,6}(?:冷淡|不理|敷衍|冷了)"
+    r"|以前.{0,8}现在.{0,6}冷|热情.{0,6}冷|态度.{0,4}冷")
 CLAIM_SELF_RE = re.compile(
     r"^\s*我(?:很|真的|好|特别|越来越)?(?:喜欢|爱上|爱|想念|暗恋|心动)"
     r"(?:他|她|TA|ta|对方|上了|了)?\s*[。.!！~～…]*$")
@@ -120,7 +123,7 @@ _CLAIM_QUESTION_FORM_RE = re.compile(r"是不是|会不会|有没有|喜不喜�
 _CLAIM_NEGATED_RE = re.compile(
     r"(?:不|没|没有|从没|从来没|从未|从不|从来不|未曾|并非|不是)"
     r"(?:说过|表达过|对我|对你|那么|太|真的)?\s*"
-    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动|暧昧)"
+    r"(?:喜欢|爱|心动|暗恋|表白|在意|在乎|关心|想我|想念|吃醋|秒回|回得快|回复快|有意思|主动|暧昧|变冷淡|冷淡)"
 )
 
 
@@ -468,6 +471,92 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         | {p["i"] for p in polite}
     )
 
+    # ---- 温度走向：按消息条数对半分前后两段，看 TA 那一侧的投入变化
+    warmth = None
+    if time_ok and n >= 12:
+        mid = n // 2
+        lat_idx: dict[int, float] = {}
+        for i in range(1, n):
+            if msgs[i]["speaker"] != msgs[i - 1]["speaker"] and dt[i] and dt[i - 1]:
+                gap = (dt[i] - dt[i - 1]).total_seconds()
+                if 0 <= gap <= 86400:
+                    lat_idx[i] = gap
+
+        def _seg(lo: int, hi: int) -> dict:
+            sm = [i for i in range(lo, hi) if msgs[i]["speaker"] == me]
+            so = [i for i in range(lo, hi) if msgs[i]["speaker"] == other]
+            inits = [(i, s) for i, s in session_starts if lo <= i < hi]
+            ini_me = sum(1 for _, s in inits if s == me)
+            ini_o = sum(1 for _, s in inits if s == other)
+            lats = [lat_idx[i] for i in range(lo, hi)
+                    if i in lat_idx and msgs[i]["speaker"] == other]
+            dts = [dt[i] for i in range(lo, hi) if dt[i]]
+            return {
+                "from": min(dts).strftime("%Y-%m-%d") if dts else None,
+                "to": max(dts).strftime("%Y-%m-%d") if dts else None,
+                "n": hi - lo, "me": len(sm), "other": len(so),
+                "other_share": round(len(so) / max(1, hi - lo), 3),
+                "init_me": ini_me, "init_other": ini_o,
+                "init_other_share": (round(ini_o / (ini_me + ini_o), 3)
+                                     if (ini_me + ini_o) else None),
+                "other_median_s": float(median(lats)) if lats else None,
+                "other_avg_chars": (round(sum(len(msgs[i]["text"]) for i in so) / len(so), 1)
+                                    if so else None),
+                "me_avg_chars": (round(sum(len(msgs[i]["text"]) for i in sm) / len(sm), 1)
+                                 if sm else None),
+            }
+
+        a, b = _seg(0, mid), _seg(mid, n)
+        if min(a["me"], a["other"], b["me"], b["other"]) >= 2:
+            warm = cold = 0
+            reasons: list[str] = []
+            if a["init_other_share"] is not None and b["init_other_share"] is not None:
+                delta = round((b["init_other_share"] - a["init_other_share"]) * 100)
+                pair = (f"{a['init_other_share'] * 100:.0f}%→"
+                        f"{b['init_other_share'] * 100:.0f}%")
+                if delta >= 15:
+                    warm += 1
+                    reasons.append(f"TA 主动开聊占比上升 {delta:+d} 个百分点（{pair}）")
+                elif delta <= -15:
+                    cold += 1
+                    reasons.append(f"TA 主动开聊占比下降 {delta:+d} 个百分点（{pair}）")
+            la, lb = a["other_median_s"], b["other_median_s"]
+            if la is not None and lb is not None and la > 0 and abs(lb - la) >= 60:
+                ratio = lb / la
+                if ratio <= 0.67:
+                    warm += 1
+                    reasons.append(f"TA 回复变快：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
+                elif ratio >= 1.5:
+                    cold += 1
+                    reasons.append(f"TA 回复变慢：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
+            ca, cb = a["other_avg_chars"], b["other_avg_chars"]
+            if ca and cb and ca >= 2:
+                if cb >= ca * 1.2:
+                    warm += 1
+                    reasons.append(f"TA 每条字数变多：{ca}→{cb} 字")
+                elif cb <= ca * 0.8:
+                    cold += 1
+                    reasons.append(f"TA 每条字数变少：{ca}→{cb} 字")
+            da = (b["other_share"] - a["other_share"]) * 100
+            if da >= 10:
+                warm += 1
+                reasons.append(f"TA 的消息占比上升 {da:+.0f} 个百分点")
+            elif da <= -10:
+                cold += 1
+                reasons.append(f"TA 的消息占比下降 {da:+.0f} 个百分点")
+            if warm == 0 and cold == 0:
+                verdict = "基本平稳"
+            elif warm > cold:
+                verdict = "升温"
+            elif cold > warm:
+                verdict = "降温"
+            else:
+                verdict = "冷热参半"
+            warmth = {
+                "verdict": verdict, "warm": warm, "cold": cold,
+                "reasons": reasons, "first": a, "second": b,
+            }
+
     # ---- 主张核验（幻觉检测）
     claim_results: list[dict] = []
     for claim in claims:
@@ -515,6 +604,23 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                     res.update(verdict="幻觉（与记录不符）", weight=1.0,
                                note=f"记录跨 {span} 天，TA 只在其中 {len(their_days)} 天发过消息，"
                                     "离「每天都找我」差得远。")
+        elif CLAIM_TREND_RE.search(claim):
+            if not warmth:
+                res["note"] = ("记录太少或没有时间戳，算不出温度走向，"
+                               "「变冷淡」这类趋势主张核验不了。")
+            else:
+                detail = (f"温度走向判为「{warmth['verdict']}」"
+                          + ("；" + "；".join(warmth["reasons"]) if warmth["reasons"] else
+                             "，前后两段 TA 的投入没有明显变化") + "。")
+                if warmth["verdict"] == "降温":
+                    res.update(verdict="成立", weight=0.0,
+                               note=detail + "数据支持你的感觉。")
+                elif warmth["verdict"] == "升温":
+                    res.update(verdict="幻觉（与记录不符）", weight=1.0,
+                               note=detail + "和你说的正好相反，TA 后半段投入更多。")
+                else:
+                    res.update(verdict="部分成立", weight=0.5,
+                               note=detail + "没有单边变冷的证据，冷热信号互相抵消或基本平稳。")
         elif CLAIM_BACKUP_RE.search(claim):
             res["note"] = ("「备胎」说的是 TA 和其他人的关系，一对一的聊天记录里没有这部分信息，"
                            "核验不了。能核验的是 TA 对你有多投入——看主动次数、回复速度和明确信号。")
@@ -1082,92 +1188,6 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "long_short": long_short,
         "samples": effort_samples,
     }
-
-    # ---- 温度走向：按消息条数对半分前后两段，看 TA 那一侧的投入变化
-    warmth = None
-    if time_ok and n >= 12:
-        mid = n // 2
-        lat_idx: dict[int, float] = {}
-        for i in range(1, n):
-            if msgs[i]["speaker"] != msgs[i - 1]["speaker"] and dt[i] and dt[i - 1]:
-                gap = (dt[i] - dt[i - 1]).total_seconds()
-                if 0 <= gap <= 86400:
-                    lat_idx[i] = gap
-
-        def _seg(lo: int, hi: int) -> dict:
-            sm = [i for i in range(lo, hi) if msgs[i]["speaker"] == me]
-            so = [i for i in range(lo, hi) if msgs[i]["speaker"] == other]
-            inits = [(i, s) for i, s in session_starts if lo <= i < hi]
-            ini_me = sum(1 for _, s in inits if s == me)
-            ini_o = sum(1 for _, s in inits if s == other)
-            lats = [lat_idx[i] for i in range(lo, hi)
-                    if i in lat_idx and msgs[i]["speaker"] == other]
-            dts = [dt[i] for i in range(lo, hi) if dt[i]]
-            return {
-                "from": min(dts).strftime("%Y-%m-%d") if dts else None,
-                "to": max(dts).strftime("%Y-%m-%d") if dts else None,
-                "n": hi - lo, "me": len(sm), "other": len(so),
-                "other_share": round(len(so) / max(1, hi - lo), 3),
-                "init_me": ini_me, "init_other": ini_o,
-                "init_other_share": (round(ini_o / (ini_me + ini_o), 3)
-                                     if (ini_me + ini_o) else None),
-                "other_median_s": float(median(lats)) if lats else None,
-                "other_avg_chars": (round(sum(len(msgs[i]["text"]) for i in so) / len(so), 1)
-                                    if so else None),
-                "me_avg_chars": (round(sum(len(msgs[i]["text"]) for i in sm) / len(sm), 1)
-                                 if sm else None),
-            }
-
-        a, b = _seg(0, mid), _seg(mid, n)
-        if min(a["me"], a["other"], b["me"], b["other"]) >= 2:
-            warm = cold = 0
-            reasons: list[str] = []
-            if a["init_other_share"] is not None and b["init_other_share"] is not None:
-                delta = round((b["init_other_share"] - a["init_other_share"]) * 100)
-                pair = (f"{a['init_other_share'] * 100:.0f}%→"
-                        f"{b['init_other_share'] * 100:.0f}%")
-                if delta >= 15:
-                    warm += 1
-                    reasons.append(f"TA 主动开聊占比上升 {delta:+d} 个百分点（{pair}）")
-                elif delta <= -15:
-                    cold += 1
-                    reasons.append(f"TA 主动开聊占比下降 {delta:+d} 个百分点（{pair}）")
-            la, lb = a["other_median_s"], b["other_median_s"]
-            if la is not None and lb is not None and la > 0 and abs(lb - la) >= 60:
-                ratio = lb / la
-                if ratio <= 0.67:
-                    warm += 1
-                    reasons.append(f"TA 回复变快：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
-                elif ratio >= 1.5:
-                    cold += 1
-                    reasons.append(f"TA 回复变慢：中位数 {fmt_gap(la)}→{fmt_gap(lb)}")
-            ca, cb = a["other_avg_chars"], b["other_avg_chars"]
-            if ca and cb and ca >= 2:
-                if cb >= ca * 1.2:
-                    warm += 1
-                    reasons.append(f"TA 每条字数变多：{ca}→{cb} 字")
-                elif cb <= ca * 0.8:
-                    cold += 1
-                    reasons.append(f"TA 每条字数变少：{ca}→{cb} 字")
-            da = (b["other_share"] - a["other_share"]) * 100
-            if da >= 10:
-                warm += 1
-                reasons.append(f"TA 的消息占比上升 {da:+.0f} 个百分点")
-            elif da <= -10:
-                cold += 1
-                reasons.append(f"TA 的消息占比下降 {da:+.0f} 个百分点")
-            if warm == 0 and cold == 0:
-                verdict = "基本平稳"
-            elif warm > cold:
-                verdict = "升温"
-            elif cold > warm:
-                verdict = "降温"
-            else:
-                verdict = "冷热参半"
-            warmth = {
-                "verdict": verdict, "warm": warm, "cold": cold,
-                "reasons": reasons, "first": a, "second": b,
-            }
 
     # ---- 置信度
     if n < 50 or m_count < 15 or o_count < 15 or (span_days is not None and span_days < 3):
