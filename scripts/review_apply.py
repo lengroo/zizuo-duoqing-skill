@@ -28,7 +28,7 @@ from analyze import (  # noqa: E402
     status_for,
     update_history_record,
 )
-from render import build_card, redact_data, render_report  # noqa: E402
+from render import build_card, redact_data, render_report, share_text  # noqa: E402
 
 BUCKETS = {"明确好感": "strong", "玩笑": "joke", "普通相处": "ambiguous", "不确定": "uncertain"}
 
@@ -233,6 +233,7 @@ def main() -> int:
         )
     (out / "report.md").write_text(render_report(view), encoding="utf-8")
     (out / "card.html").write_text(build_card(view), encoding="utf-8")
+    (out / "share.txt").write_text(share_text(view), encoding="utf-8")
 
     print(f"已并入 {len(items)} 条 LLM 复核（未复核 {len(tasks) - len(items)} 条）")
     print(f"复核后指数：{score:.2f}%")

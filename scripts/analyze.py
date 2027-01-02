@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
 
-from render import build_card, redact_data, render_report
+from render import build_card, redact_data, render_report, share_text
 
 # ============================================================ 词表
 STRONG_FLIRT_ME = re.compile(
@@ -911,6 +911,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
 
     # ---- 按月趋势
     trend: list[dict] = []
+    peak_month = None
     if time_ok:
         months: dict[str, dict] = {}
         for i, m in enumerate(msgs):
@@ -937,6 +938,11 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                 if p["misread"]:
                     rec["misread"] += 1
         trend = [months[k] for k in sorted(months)]
+        for t in trend:
+            t["brain_per100"] = round(t["brain"] / max(1, t["me"]) * 100, 1)
+        with_brain = [t for t in trend if t["brain"] > 0]
+        if with_brain:
+            peak_month = max(with_brain, key=lambda t: t["brain_per100"])
 
     # ---- 冷场 / 破冰（相邻消息间隔 ≥ 1 天）
     silences: dict = {"count": 0, "breaker_me": 0, "breaker_other": 0,
@@ -966,7 +972,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
     # ---- 相处细节：连续聊天、每天先说、深夜、笑与表情、首尾
     streak = {"chat_days": 0, "longest": 0, "current": 0}
     daily_openers = {"me": 0, "other": 0}
-    rhythm = {"late_me": 0, "late_other": 0, "peak_hour": None}
+    rhythm = {"late_me": 0, "late_other": 0, "peak_hour": None, "peak_weekday": None}
     tone = {"laugh_me": 0, "laugh_other": 0, "emoji_me": 0, "emoji_other": 0}
     bookends = {"first": None, "last": None}
     if msgs:
@@ -986,6 +992,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         streak["current"] = cur if day_list else 0
         seen_days = set()
         hours_count: dict[int, int] = {}
+        weekdays_count: dict[int, int] = {}
         for i in range(n):
             if dt[i] is None:
                 continue
@@ -995,10 +1002,14 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
                 daily_openers["me" if msgs[i]["speaker"] == me else "other"] += 1
             hour = dt[i].hour
             hours_count[hour] = hours_count.get(hour, 0) + 1
+            wd = dt[i].weekday()
+            weekdays_count[wd] = weekdays_count.get(wd, 0) + 1
             if hour >= 23 or hour < 5:
                 rhythm["late_me" if msgs[i]["speaker"] == me else "late_other"] += 1
         if hours_count:
             rhythm["peak_hour"] = max(hours_count, key=hours_count.get)
+        if weekdays_count:
+            rhythm["peak_weekday"] = max(weekdays_count, key=weekdays_count.get)
     laugh_re = re.compile(r"哈哈|hhh|嘿嘿|笑死", re.IGNORECASE)
     emoji_re = re.compile(r"\[[^\[\]\s]{1,8}\]|[\U0001F300-\U0001FAFF\u2600-\u27BF]")
     for i in mine:
@@ -1120,6 +1131,7 @@ def analyze(msgs: list[dict], me: str, other: str, claims: list[str],
         "confidence": confidence,
         "anchors": anchors,
         "trend": trend,
+        "peak_month": peak_month,
         "silences": silences,
         "streak": streak,
         "daily_openers": daily_openers,
@@ -1651,6 +1663,7 @@ def main() -> int:
         )
     (out_dir / "report.md").write_text(report, encoding="utf-8")
     (out_dir / "card.html").write_text(card, encoding="utf-8")
+    (out_dir / "share.txt").write_text(share_text(view), encoding="utf-8")
     tasks = build_review_tasks(filtered, data, me, other)
     (out_dir / "review_tasks.json").write_text(
         json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8"

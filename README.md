@@ -30,11 +30,13 @@
   - 时间锚点（认识天数、第一次心动/试探、最近一次主动）与按月趋势
   - **冷场与破冰**：相邻消息间隔 ≥1 天的次数、最长冷场、之后谁先开口
   - **相处细节**：聊天天数、最长连续聊天、每天谁先开口、深夜（23:00–05:00）消息、最活跃时段、
-    「哈哈/嘿嘿」与带表情的消息对比、这段记录由谁开头谁收尾
+    「哈哈/嘿嘿」与带表情的消息对比（含各自占比，作息还含最活跃星期）、这段记录由谁开头谁收尾
+  - **月度上头脑**：按月脑补密度（每 100 条你的消息里有多少条在加戏）与最上头的月份
   - 复诊对比与历史指数曲线（同一对「你→对方」）；`history.py` 可查看带迷你曲线图的复诊档案
 - **输出**：
   - `report.md`：完整报告（Markdown）
   - `card.html`：一页诊断书（可截图/打印，支持证据分类、关键词搜索、日期筛选、复制分享文案）
+  - `share.txt`：可直接复制的分享文案（每次分析、复核合并后都会刷新）
   - `analysis.json`：全部数字与证据；`analysis.redacted.json`（脱敏版）
   - 两个人工/模型可读的文件：`review_tasks.json` → `review.json`（复核流程）
 - **隐私**：脚本不联网；`--redact` / `--redact-labels "甲,乙"` 输出脱敏版（A/B/C 或自定义代号，
@@ -79,7 +81,7 @@ python3 scripts/review_apply.py out out/review.json
 | `slice_images.py` | `长图.png -o 输出目录 --max-height 2200 --overlap 140` |
 | `review_apply.py` | `OUT_DIR review.json`（合并复核并重算） |
 | `history.py` | `--history-dir DIR --pair "我→对方" --limit 20`（看复诊档案） |
-| `selftest.py` | 无参数，跑 28 项回归自测 |
+| `selftest.py` | 无参数，跑 29 项回归自测 |
 
 > 不传 `--claim` 时默认核验「TA 喜欢我」；不想要默认核验加 `--no-default-claim`。
 > 同一对「你→对方」会记入复诊历史（默认 `~/.local/share/zizuo-duoqing/history/records.jsonl`；
@@ -108,7 +110,7 @@ zizuo-duoqing/
 │   ├── slice_images.py       # 长截图切片（Pillow，可选）
 │   ├── ocr.py                # 可选 OCR 辅助（本机需装 tesseract）
 │   ├── history.py            # 复诊历史查看器（迷你曲线）
-│   └── selftest.py           # 28 项自测
+│   └── selftest.py           # 29 项自测
 └── examples/
     ├── demo.txt / demo-report.md / demo-card.html   # 自作多情样例
     ├── mutual.txt            # 两情相悦样例

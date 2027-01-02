@@ -705,6 +705,37 @@ def test_detail_stats(tmp: Path) -> None:
     assert "深夜消息" in report and "带表情的消息" in report and "最后一条是对方发的" in report
 
 
+def test_peak_month_and_share(tmp: Path) -> None:
+    text = (
+        "[2024-04-01 10:00] 对方: 嗯\n"
+        "[2024-04-01 10:01] 我: 在干嘛\n"
+        "[2024-04-02 10:00] 对方: 嗯\n"
+        "[2024-04-02 10:01] 我: 你是不是喜欢我\n"
+        "[2024-05-01 10:00] 我: 想你了\n"
+        "[2024-05-01 10:01] 我: 你是不是在意我\n"
+        "[2024-05-01 10:02] 我: 我们算双向奔赴吗\n"
+        "[2024-05-01 10:03] 我: 在吗\n"
+    )
+    p = tmp / "peak.txt"
+    p.write_text(text, encoding="utf-8")
+    out_jsonl = tmp / "peak.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out_jsonl)], tmp)
+    out_dir = tmp / "peak-out"
+    run([str(SCRIPTS / "analyze.py"), str(out_jsonl), "--me", "我", "--other", "对方",
+         "--out", str(out_dir), "--no-history"], tmp)
+    d = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    by_month = {t["month"]: t for t in d["trend"]}
+    assert by_month["2024-04"]["brain_per100"] == 50.0
+    assert by_month["2024-05"]["brain_per100"] == 75.0
+    assert d["peak_month"]["month"] == "2024-05"
+    report = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "最上头的月份" in report and "脑补/百条" in report
+    card = (out_dir / "card.html").read_text(encoding="utf-8")
+    assert "最上头：" in card
+    share_txt = (out_dir / "share.txt").read_text(encoding="utf-8")
+    assert "自作多情指数" in share_txt and "一句话" in share_txt
+
+
 def _make_xlsx(path: Path, rows: list[list[str]], shared: bool = False) -> None:
     import zipfile
     from xml.sax.saxutils import escape
@@ -777,7 +808,7 @@ def main() -> int:
                    test_redact_and_filter_card, test_custom_redact_labels,
                    test_claim_time, test_negated_claim, test_claim_types,
                    test_whatsapp_telegram, test_claim_types2, test_xlsx,
-                   test_detail_stats):
+                   test_detail_stats, test_peak_month_and_share):
             fn(tmp)
             print(f"PASS {fn.__name__}")
     print("全部自测通过。")

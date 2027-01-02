@@ -297,13 +297,25 @@ def render_report(d: dict) -> str:
         op = d.get("daily_openers") or {}
         L.append(f"- 每天第一条消息：你 {op.get('me', 0)} 次｜对方 {op.get('other', 0)} 次")
         rh = d.get("rhythm") or {}
-        L.append(f"- 深夜消息（23:00–05:00）：你 {rh.get('late_me', 0)} 条｜"
-                 f"对方 {rh.get('late_other', 0)} 条"
-                 + (f"；最活跃时段 {rh['peak_hour']} 点" if rh.get("peak_hour") is not None else ""))
+        tm = d["messages"]["me"] or 1
+        to = d["messages"]["other"] or 1
+        wk = "一二三四五六日"
+        wd_txt = (f"；最活跃星期：周{wk[rh['peak_weekday']]}"
+                  if rh.get("peak_weekday") is not None and 0 <= rh["peak_weekday"] < 7 else "")
+        L.append(f"- 深夜消息（23:00–05:00）：你 {rh.get('late_me', 0)} 条"
+                 f"（{rh.get('late_me', 0) / tm * 100:.0f}%）｜对方 {rh.get('late_other', 0)} 条"
+                 f"（{rh.get('late_other', 0) / to * 100:.0f}%）"
+                 + (f"；最活跃时段 {rh['peak_hour']} 点" if rh.get("peak_hour") is not None else "")
+                 + wd_txt)
     tn = d.get("tone") or {}
     if tn:
-        L.append(f"- 带「哈哈/嘿嘿」的消息：你 {tn.get('laugh_me', 0)} 条｜对方 {tn.get('laugh_other', 0)} 条；"
-                 f"带表情的消息：你 {tn.get('emoji_me', 0)} 条｜对方 {tn.get('emoji_other', 0)} 条")
+        tm = d["messages"]["me"] or 1
+        to = d["messages"]["other"] or 1
+        L.append(f"- 带「哈哈/嘿嘿」的消息：你 {tn.get('laugh_me', 0)} 条"
+                 f"（{tn.get('laugh_me', 0) / tm * 100:.0f}%）｜对方 {tn.get('laugh_other', 0)} 条"
+                 f"（{tn.get('laugh_other', 0) / to * 100:.0f}%）；"
+                 f"带表情的消息：你 {tn.get('emoji_me', 0)} 条（{tn.get('emoji_me', 0) / tm * 100:.0f}%）｜"
+                 f"对方 {tn.get('emoji_other', 0)} 条（{tn.get('emoji_other', 0) / to * 100:.0f}%）")
     bo = d.get("bookends") or {}
     if bo.get("first"):
         f_who = "你" if bo["first"] == "me" else "对方"
@@ -328,13 +340,19 @@ def render_report(d: dict) -> str:
         L.append("")
         L.append("**按月趋势**")
         L.append("")
-        L.append("| 月份 | 消息（你/对方） | 脑补 | 发起（你/对方） | 误读 |")
-        L.append("| --- | --- | --- | --- | --- |")
+        L.append("| 月份 | 消息（你/对方） | 脑补 | 脑补/百条 | 发起（你/对方） | 误读 |")
+        L.append("| --- | --- | --- | --- | --- | --- |")
         for t in trend:
             L.append(f"| {t['month']} | {t['me']} / {t['other']} | {t['brain']} | "
+                     f"{t.get('brain_per100', 0)} | "
                      f"{t['init_me']} / {t['init_other']} | {t['misread']} |")
     elif meta["time_ok"]:
         L.append("- 没有足够的按月数据。")
+    pk = d.get("peak_month")
+    if pk:
+        L.append("")
+        L.append(f"- 最上头的月份：**{pk['month']}**（脑补 {pk['brain']} 条，平均每 100 条你的消息有 "
+                 f"{pk['brain_per100']} 条在加戏）")
     L.append("")
 
     # ---- 算法与边界
@@ -570,7 +588,11 @@ def build_card(d: dict) -> str:
             f'<div class="tlab">{_esc(str(t.get("month", ""))[5:])}月</div></div>'
             for t in trend
         )
-        trend_html = f'<section><h2>按月脑补条数</h2><div class="trend">{cols}</div></section>'
+        peak = d.get("peak_month") or {}
+        peak_txt = (f'<p class="cmp">最上头：{_esc(peak["month"])}（{peak["brain_per100"]} 条/百条）</p>'
+                    if peak else "")
+        trend_html = (f'<section><h2>按月脑补条数</h2><div class="trend">{cols}</div>'
+                      f'{peak_txt}</section>')
 
     def _evd(ref) -> str:
         ts = ref.get("ts") if isinstance(ref, dict) else None
