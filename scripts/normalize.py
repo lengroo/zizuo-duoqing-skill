@@ -18,7 +18,7 @@ import json
 import re
 import sys
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -70,6 +70,9 @@ def to_iso(value) -> str | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
+        if 35000 <= float(value) <= 60000:  # Excel 日期序列号（见下）
+            dt = datetime(1899, 12, 30) + timedelta(days=float(value))
+            return dt.strftime("%Y-%m-%d %H:%M:%S")
         sec = float(value)
         if sec > 1e12:          # 毫秒
             sec /= 1000.0
@@ -84,6 +87,12 @@ def to_iso(value) -> str | None:
         return None
     if re.fullmatch(r"\d{10,13}", s):
         return to_iso(int(s))
+    if re.fullmatch(r"\d{5}(?:\.\d+)?", s):
+        # Excel 日期序列号（xlsx 真日期单元格读出来是这种数字，如 45413.854 = 2024-05-01 20:30）
+        v = float(s)
+        if 35000 <= v <= 60000:  # 约 1995–2064，聊天记录的合理范围
+            dt = datetime(1899, 12, 30) + timedelta(days=v)
+            return dt.strftime("%Y-%m-%d %H:%M:%S")
     s2 = (
         s.replace("年", "-")
         .replace("月", "-")

@@ -93,6 +93,7 @@ WeTrace 导出的 CSV 表头固定为：
   共享字符串与内联字符串都支持。
 - 表头与 CSV 相同：`会话,发送时间,发送者,方向,消息类型,内容`（英文别名也认）。
 - 多个会话同样用 `--conversation <会话名>` 过滤，`方向=系统` 的行跳过。
+- 发送时间是 Excel 真日期单元格（序列号）也能读，会自动换算；旧版 `.xls` 不支持，先另存为 `.xlsx`。
 
   ```bash
   python3 normalize.py WeTrace-export.xlsx -o messages.jsonl --conversation 林晚

@@ -718,6 +718,17 @@ def test_xlsx(tmp: Path) -> None:
             ("林晚", "刚下班"), ("我", "辛苦了，早点休息"), ("林晚", "好，谢谢"),
         ], msgs
         assert msgs[0]["ts"] == "2024-05-01 20:30:00"
+    # Excel 真日期单元格读出来是序列号（45413.854166… = 2024-05-01 20:30），不能丢时间戳
+    serial_rows = [rows[0],
+                   ["林晚", "45413.854166666664", "林晚", "对方", "文本", "刚下班"],
+                   ["林晚", "45413.85486111111", "我", "我", "文本", "辛苦了"]]
+    p = tmp / "chat-serial.xlsx"
+    _make_xlsx(p, serial_rows, shared=False)
+    out = tmp / "chat-serial.jsonl"
+    run([str(SCRIPTS / "normalize.py"), str(p), "-o", str(out)], tmp)
+    msgs = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert msgs[0]["ts"] == "2024-05-01 20:30:00", msgs
+    assert msgs[1]["ts"] == "2024-05-01 20:31:00", msgs
 
 
 def main() -> int:
